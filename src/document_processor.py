@@ -8,8 +8,8 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 class DocumentProcessor:
     """
-    Bu sınıf, PDF ve metin dokümanlarını okumak, temizlemek ve RAG sistemine (ChromaDB)
-    uygun şekilde parçalamak (chunking) için tasarlanmıştır.
+    Reads PDF and text documents, cleans them and splits them into chunks
+    suitable for the RAG system (ChromaDB).
     """
     def __init__(self, chunk_size: int = 1000, chunk_overlap: int = 150):
         self.chunk_size = chunk_size
@@ -22,21 +22,21 @@ class DocumentProcessor:
 
     def clean_text(self, text: str) -> str:
         """
-        [DATA CLEANING AŞAMASI]
-        Okunan ham metindeki gereksiz boşlukları, bozuk karakterleri ve art arda
-        gelen anlamsız satır atlamalarını (PDF okuma hatalarını) temizler.
+        [DATA CLEANING STEP]
+        Removes redundant whitespace, broken characters and meaningless
+        consecutive line breaks (PDF extraction artifacts) from the raw text.
         """
         if not text:
             return ""
-        # 1. Art arda gelen fazla boşlukları (tab vb.) tek bir boşluğa indir.
+        # 1. Collapse consecutive whitespace (tabs etc.) into a single space.
         text = re.sub(r'\s+', ' ', text)
-        # 2. PDF'lerden sızan bozuk karakterleri (null byte vb.) temizle.
+        # 2. Remove broken characters leaking from PDFs (null bytes etc.).
         text = text.replace('\x00', '')
         return text.strip()
 
     def extract_text(self, file_path: str) -> List[Dict[str, Any]]:
         """
-        Dosya uzantisina gore dogru okuyucuyu secer.
+        Picks the right reader based on the file extension.
         PDF -> pdfplumber/pypdf, DOCX -> python-docx
         """
         ext = os.path.splitext(file_path)[1].lower()
@@ -45,27 +45,27 @@ class DocumentProcessor:
         elif ext in (".docx", ".doc"):
             return self.extract_text_from_docx(file_path)
         else:
-            print(f"  [ATLANDI] Desteklenmeyen dosya formati: {ext}")
+            print(f"  [SKIPPED] Unsupported file format: {ext}")
             return []
 
     def extract_text_from_pdf(self, pdf_path: str) -> List[Dict[str, Any]]:
         """
-        Verilen PDF dosyasini okur, Data Cleaning isleminden gecirir ve
-        sayfa sayfa parcalayarak listeler.
-        Once pdfplumber dener; 0 sayfa donerse pypdf ile fallback yapar.
+        Reads the given PDF, runs it through data cleaning and returns it
+        as a list of pages.
+        Tries pdfplumber first; falls back to pypdf if it returns 0 pages.
         """
         documents = self._read_with_pdfplumber(pdf_path)
 
-        # Fallback: pdfplumber hicbir sey cikaramazsa pypdf ile dene
+        # Fallback: if pdfplumber extracts nothing, try pypdf
         if not documents:
-            print(f"  [FALLBACK] pdfplumber basarisiz, pypdf deneniyor: {os.path.basename(pdf_path)}")
+            print(f"  [FALLBACK] pdfplumber failed, trying pypdf: {os.path.basename(pdf_path)}")
             documents = self._read_with_pypdf(pdf_path)
 
         return documents
 
     def extract_text_from_docx(self, docx_path: str) -> List[Dict[str, Any]]:
         """
-        DOCX dosyasini okur. Her paragrafi ayri bir 'sayfa' gibi isleme alir.
+        Reads a DOCX file. The whole document is treated as a single 'page'.
         """
         documents = []
         try:
@@ -75,7 +75,7 @@ class DocumentProcessor:
             )
             if full_text:
                 cleaned = self.clean_text(full_text)
-                # DOCX'te sayfa kavrami yok, tek bir blok olarak ekliyoruz
+                # DOCX has no concept of pages, so it is added as a single block
                 documents.append({
                     "text": cleaned,
                     "metadata": {
@@ -84,11 +84,11 @@ class DocumentProcessor:
                     }
                 })
         except Exception as e:
-            print(f"  [DOCX HATA] {e}")
+            print(f"  [DOCX ERROR] {e}")
         return documents
 
     def _read_with_pdfplumber(self, pdf_path: str) -> List[Dict[str, Any]]:
-        """pdfplumber ile PDF okur."""
+        """Reads a PDF with pdfplumber."""
         documents = []
         try:
             with pdfplumber.open(pdf_path) as pdf:
@@ -104,11 +104,11 @@ class DocumentProcessor:
                             }
                         })
         except Exception as e:
-            print(f"  [pdfplumber HATA] {e}")
+            print(f"  [pdfplumber ERROR] {e}")
         return documents
 
     def _read_with_pypdf(self, pdf_path: str) -> List[Dict[str, Any]]:
-        """pypdf ile PDF okur (bozuk baslikli veya non-standard PDF'ler icin fallback)."""
+        """Reads a PDF with pypdf (fallback for PDFs with broken headers or non-standard structure)."""
         documents = []
         try:
             reader = pypdf.PdfReader(pdf_path, strict=False)
@@ -124,37 +124,37 @@ class DocumentProcessor:
                         }
                     })
         except Exception as e:
-            print(f"  [pypdf HATA] {e}")
+            print(f"  [pypdf ERROR] {e}")
         return documents
 
     def split_documents(self, documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
-        Sayfa sayfa ayrılmış metinleri alır ve RecursiveCharacterTextSplitter kullanarak 
-        belirlenmiş boyutlarda ve örtüşme payı (overlap) ile parçalara (chunk) ayırır.
+        Takes page-level texts and splits them into chunks of the configured size
+        with overlap, using RecursiveCharacterTextSplitter.
         """
         chunks = []
         for doc in documents:
             text = doc["text"]
             metadata = doc["metadata"]
-            
-            # Uzun metni parçalara (chunk) bölüyoruz
+
+            # Split the long text into chunks
             split_texts = self.text_splitter.split_text(text)
-            
-            # Böldüğümüz her parçaya, orijinal sayfa numarası ve kaynak etiketini yapıştırıyoruz
+
+            # Attach the original page number and source label to every chunk
             for chunk_text in split_texts:
                 chunks.append({
                     "text": chunk_text,
                     "metadata": metadata
                 })
-                
-        print(f"Toplam {len(documents)} sayfalık doküman, {len(chunks)} adet parçaya (chunk) başarıyla bölündü.")
+
+        print(f"Split {len(documents)} pages into {len(chunks)} chunks successfully.")
         return chunks
 
-# Test Amaçlı Çalıştırma Bloğu
+# Test entry point
 if __name__ == "__main__":
-    # Sistemin doğruluğunu test etmek için örnek bir senaryo
-    print("Doküman Okuyucu (Document Processor) modülü test modunda başlatıldı.")
+    # Example scenario for testing the processor
+    print("Document Processor module started in test mode.")
     # processor = DocumentProcessor()
-    # ornek_sayfalar = processor.extract_text_from_pdf("ornek_yonetmelik.pdf")
-    # parcalar = processor.split_documents(ornek_sayfalar)
-    # print(parcalar[0])
+    # sample_pages = processor.extract_text_from_pdf("sample_regulation.pdf")
+    # chunks = processor.split_documents(sample_pages)
+    # print(chunks[0])

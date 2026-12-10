@@ -38,15 +38,16 @@
       <!-- Sohbet listesi -->
       <ul id="conv-list" aria-label="Geçmiş sohbetler"></ul>
 
-      <!-- Yeni sohbet butonu -->
-      <button id="new-chat-btn" class="new-chat-btn" aria-label="Yeni sohbet başlat">
-        <i data-lucide="plus"></i>
-        <span data-i18n="new_chat">Yeni Sohbet</span>
-      </button>
     </div>
 
     <!-- Ayarlar + Veritabanı -->
     <div id="sidebar-footer">
+      <!-- Yeni sohbet butonu -->
+      <button id="new-chat-btn" class="new-chat-btn" aria-label="Yeni sohbet başlat" style="margin-bottom: 8px;">
+        <i data-lucide="plus"></i>
+        <span data-i18n="new_chat">Yeni Sohbet</span>
+      </button>
+
       <button id="db-btn" class="sidebar-footer-btn" aria-label="Veritabanı">
         <i data-lucide="database"></i>
         <span data-i18n="db_management">Veritabanı</span>
@@ -55,6 +56,7 @@
         <i data-lucide="settings"></i>
         <span data-i18n="settings">Ayarlar</span>
       </button>
+
     </div>
 
   </aside>
@@ -63,6 +65,12 @@
        ANA İÇERİK
   ══════════════════════════════════════════════ -->
   <main id="main-content">
+
+    <!-- Top Left Signature -->
+    <div style="position: absolute; top: 20px; left: 30px; text-align: left; font-size: 11px; color: var(--text-muted); opacity: 0.6; line-height: 1.4; pointer-events: none; z-index: 10;">
+      Yildiz Technical University<br>Computer Engineering Dept.<br>
+      <strong style="color: var(--text); opacity: 0.8;">Ceyhun Kırca</strong>
+    </div>
 
     <!-- Sağ üst köşe: bildirim + avatar -->
     <div id="topbar-right">
@@ -80,16 +88,27 @@
         </div>
       </div>
 
+      <!-- RAG Config butonu -->
+      <div class="topbar-btn-wrap">
+        <button id="rag-config-btn" class="topbar-btn" aria-label="RAG Ayarları" title="RAG Ayarları">
+          <i data-lucide="sliders-horizontal"></i>
+        </button>
+      </div>
+
       <!-- Bildirim butonu -->
       <div class="topbar-btn-wrap">
         <button id="notif-btn" class="topbar-btn" aria-label="Bildirimler">
           <i data-lucide="bell"></i>
-          <span class="notif-dot" id="notif-dot"></span>
+          <span class="notif-dot" id="notif-dot" style="display:none"></span>
         </button>
         <!-- Bildirim paneli -->
         <div id="notif-panel" class="dropdown-panel" hidden>
-          <div class="dropdown-header">Bildirimler</div>
-          <div class="dropdown-empty">
+          <div class="dropdown-header" style="display:flex;align-items:center;justify-content:space-between;">
+            <span>Bildirimler</span>
+            <button id="notif-clear-btn" class="notif-clear-btn" hidden>Temizle</button>
+          </div>
+          <ul id="notif-list" class="notif-list"></ul>
+          <div class="dropdown-empty" id="notif-empty">
             <i data-lucide="bell-off"></i>
             <span data-i18n="no_notif">Yeni bildirim yok</span>
           </div>
@@ -99,7 +118,7 @@
       <!-- Avatar + kullanıcı menüsü -->
       <div class="topbar-btn-wrap">
         <button id="avatar-btn" class="avatar-btn" aria-label="Kullanıcı profili">
-          <div class="avatar">M</div>
+          <div class="avatar">C</div>
           <i data-lucide="chevron-down" class="avatar-caret"></i>
         </button>
         <!-- Kullanıcı dropdown -->
@@ -132,7 +151,7 @@
               id="welcome-input"
               class="composer-input"
               data-i18n-placeholder="ask_charm"
-              placeholder="CHaRM'a sorun..."
+              placeholder="CHaRM-AI'a sorun..."
               rows="1"
               aria-label="Soru yaz"
             ></textarea>
@@ -144,13 +163,27 @@
             <button class="toolbar-btn mic-btn" id="welcome-mic" aria-label="Sesli soru sor" title="Sesli soru sor">
               <i data-lucide="mic"></i>
             </button>
+            <select id="model-selector-welcome" class="model-selector" title="Model seç">
+              <option value="openai/gpt-oss-20b">⚡ GPT-OSS 20B</option>
+              <option value="openai/gpt-oss-120b">🧠 GPT-OSS 120B</option>
+            </select>
           </div>
         </div>
 
-        <!-- Suggestion chip -->
+        <!-- Suggestion chips -->
+        <div class="suggestions-header" style="margin-top: 15px; margin-bottom: 8px; color: var(--text-muted); font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: center;">
+          <i data-lucide="help-circle" style="width: 14px; height: 14px; margin-right: 6px;"></i>
+          <span data-i18n="example_questions">Örnek Sorular</span>
+        </div>
         <div class="chips-row">
-          <button class="chip" data-text="What measures are prioritized for disaster risk management in World Heritage sites?">
-            + disaster risk management check circle
+          <button class="chip" data-text="Which measures are prioritized for disaster risk management in World Heritage sites?">
+            <i data-lucide="check-circle" style="width: 14px; height: 14px;"></i> Disaster Risk Measures
+          </button>
+          <button class="chip" data-text="What purpose does a State of Conservation report serve?">
+            <i data-lucide="file-text" style="width: 14px; height: 14px;"></i> State of Conservation
+          </button>
+          <button class="chip" data-text="How does climate change impact cultural heritage?">
+            <i data-lucide="alert-triangle" style="width: 14px; height: 14px;"></i> Climate Change Impacts
           </button>
         </div>
 
@@ -164,6 +197,10 @@
             <ul>
               <li><span data-i18n="note_1">Bu yapay zeka sadece sisteme yüklenmiş ilgili belgelerden cevap verir. Sistemdeki PDF'leri görmek için</span> <a href="#" id="note-db-link" data-i18n="note_1_link">buraya tıklayın</a>.</li>
               <li data-i18n="note_2">İlk soruyu sorarken devasa modellerin belleğe yüklenmesi 1-2 dakika sürebilir, lütfen bekleyiniz.</li>
+              <li data-i18n="note_3">Metrikleri değiştirmek için sağ üstteki filtreleme simgesine tıklayın.</li>
+              <li data-i18n="note_4">Gelişmiş ayarlar (RAG Settings) menüsünden 'Reranker' özelliğini açmak yapay zekanın belge bulma başarısını artırır.</li>
+              <li data-i18n="note_5">Hafif (Light) Reranker daha hızlıdır (5-10 sn), Ağır (Heavy) Reranker ise daha nokta atışı bulur ama yavaştır (15-20 sn). Uyarı: Ağır Reranker için en az 16GB RAM önerilir, aksi halde sistem yetersiz bellek nedeniyle çökebilir.</li>
+              <li data-i18n="note_6">Veritabanı menüsünden direkt olarak UNESCO vb. PDF linklerini (URL) yapıştırarak sisteme saniyeler içinde yeni kaynak ekleyebilirsiniz.</li>
             </ul>
           </div>
         </div>
@@ -191,7 +228,7 @@
             id="chat-input"
             class="composer-input"
             data-i18n-placeholder="ask_charm"
-            placeholder="CHaRM'a sorun..."
+            placeholder="CHaRM-AI'a sorun..."
             rows="1"
             aria-label="Soru yaz"
           ></textarea>
@@ -203,6 +240,10 @@
           <button class="toolbar-btn mic-btn" id="chat-mic" aria-label="Sesli soru sor" title="Sesli soru sor">
             <i data-lucide="mic"></i>
           </button>
+          <select id="model-selector-chat" class="model-selector" title="Model seç">
+            <option value="openai/gpt-oss-20b">⚡ GPT-OSS 20B</option>
+            <option value="openai/gpt-oss-120b">🧠 GPT-OSS 120B</option>
+          </select>
         </div>
       </div>
 
@@ -229,6 +270,14 @@
         <section class="settings-section">
           <h3 class="settings-section-title" data-i18n="upload_pdf">PDF Yükle</h3>
 
+          <!-- Yükleme Uyarısı -->
+          <div style="background-color: rgba(59, 130, 246, 0.1); border-left: 4px solid #3b82f6; padding: 12px; margin-bottom: 15px; border-radius: 4px; display: flex; gap: 10px; align-items: flex-start;">
+            <i data-lucide="info" style="color: #3b82f6; width: 20px; height: 20px; flex-shrink: 0; margin-top: 2px;"></i>
+            <p data-i18n="upload_warning" style="margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.5;">
+              Bu işlem normal bir dosya yüklemesi değildir. Dosyalar yapay zeka için yüzlerce parçaya (chunk) bölünür ve matematiksel vektörleri hesaplanır. Dosya boyutuna göre uzun sürebilir.
+            </p>
+          </div>
+
           <!-- Drag & Drop alanı -->
           <div id="drop-zone">
             <i data-lucide="upload-cloud"></i>
@@ -237,6 +286,14 @@
             <input type="file" id="file-input" accept=".pdf,.docx,.doc" multiple hidden />
             <button class="settings-action-btn" id="file-pick-btn" style="margin-top:10px;">
               <i data-lucide="folder-open"></i> <span data-i18n="choose_file">Dosya Seç</span>
+            </button>
+          </div>
+
+          <!-- URL Yükleme alanı -->
+          <div class="url-upload-zone" style="margin-top: 15px; display: flex; gap: 8px;">
+            <input type="url" id="url-input" class="search-input" data-i18n-placeholder="paste_url_placeholder" placeholder="PDF Linki Yapıştır (Örn: https://whc.unesco.org/...)" style="flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 12px; font-size: 13px; background: transparent; color: var(--text); outline: none; transition: border-color 0.2s;" />
+            <button id="url-upload-btn" class="settings-action-btn" style="padding: 8px 12px; height: auto;">
+              <i data-lucide="link"></i> <span data-i18n="upload_url_btn">Linkten Yükle</span>
             </button>
           </div>
 
@@ -398,7 +455,68 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <!-- RAG Config Paneli -->
+  <div id="rag-config-panel" class="rag-config-panel" hidden>
+    <div class="rag-config-header">
+      <span>RAG Settings</span>
+      <button id="rag-config-close" class="rag-config-close-btn" aria-label="Kapat"><i data-lucide="x"></i></button>
+    </div>
+    <div class="rag-config-body">
+
+      <!-- Reranker Select -->
+      <div class="config-item">
+        <div class="config-label-wrap">
+          <span class="config-label">Reranker</span>
+        </div>
+        <select id="cfg-reranker-model" class="model-selector" style="max-width: 160px;">
+          <option value="none" data-i18n="reranker_disabled">Kapalı</option>
+          <option value="BAAI/bge-reranker-v2-m3" data-i18n="reranker_heavy">BGE-v2-m3 (Ağır)</option>
+          <option value="cross-encoder/ms-marco-MiniLM-L-6-v2" data-i18n="reranker_light">MiniLM-L6 (Hafif)</option>
+        </select>
+      </div>
+
+      <!-- Initial Top K -->
+      <div class="config-item config-item-col">
+        <div class="config-label-wrap">
+          <span class="config-label">Initial Top K <span class="config-hint" data-i18n="initial_top_k_hint">(Sadece Rerank modunda işlevli)</span></span>
+          <span class="config-value" id="cfg-initial-k-val">40</span>
+        </div>
+        <input type="range" id="cfg-initial-k" min="10" max="150" step="5" value="40" class="config-slider">
+      </div>
+
+      <!-- Top K -->
+      <div class="config-item config-item-col">
+        <div class="config-label-wrap">
+          <span class="config-label" data-i18n="top_k_llm">Top K <span class="config-hint">(LLM'e giden)</span></span>
+          <span class="config-value" id="cfg-top-k-val">15</span>
+        </div>
+        <input type="range" id="cfg-top-k" min="1" max="50" step="1" value="15" class="config-slider">
+      </div>
+
+      <!-- Temperature -->
+      <div class="config-item config-item-col">
+        <div class="config-label-wrap">
+          <span class="config-label">Temperature</span>
+          <span class="config-value" id="cfg-temp-val">0.0</span>
+        </div>
+        <input type="range" id="cfg-temp" min="0" max="1" step="0.1" value="0" class="config-slider">
+      </div>
+
+      <!-- Score Threshold -->
+      <div class="config-item config-item-col">
+        <div class="config-label-wrap">
+          <span class="config-label">Score Threshold</span>
+          <span class="config-value" id="cfg-threshold-val">-2.0</span>
+        </div>
+        <input type="range" id="cfg-threshold" min="-10" max="5" step="0.5" value="-2" class="config-slider">
+      </div>
+
+      <div class="config-status" id="cfg-status"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=5"></script>
   <script>lucide.createIcons();</script>
+
 </body>
 </html>

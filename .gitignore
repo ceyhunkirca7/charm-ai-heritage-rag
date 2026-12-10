@@ -1,25 +1,48 @@
-# Veritabanları ve Veri Klasörleri
+# Databases and data folders
 chroma_db/
+chroma_db_download/
+keyword_index/
 data/
-datasets/
+/datasets/
 results/
+missing_documents/
 *.pdf
 *.docx
 
-# Ortam Değişkenleri (API Key'ler GİZLİ KALMALI!)
+# Environment variables (API keys MUST stay secret!)
 .env
 
-# Sanal Ortamlar ve Önbellekler
+# Virtual environments and caches
 venv/
 env/
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
 .pytest_cache/
 
-# Değerlendirme Çıktıları ve Geçici Dosyalar
+# PyInstaller output
+build/
+dist/
+*.spec
+
+# System / editor files
+.DS_Store
+Thumbs.db
+.gemini/
+.vscode/
+.idea/
+
+# Evaluation outputs and temporary files
 *.xlsx
+*.csv
 *.json
 *.log
 *.txt
 *.pptx
 !requirements.txt
+
+# Tracked despite the general rules above
+!evaluation/datasets/*.xlsx
+!evaluation/datasets/*.json
+!docs/**/*.txt

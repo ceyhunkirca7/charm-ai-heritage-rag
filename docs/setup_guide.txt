@@ -1,0 +1,151 @@
+CHaRM-AI - Easy Setup Guide
+====================================================
+
+This guide explains, in simple steps, how to run the project on your computer.
+
+Follow the steps in order. If you get stuck on a step, check that step again
+before moving on to the next one.
+
+1) Make sure Python is installed
+----------------------------------------------------
+Open a terminal in VS Code.
+
+Type the following command:
+
+python --version
+
+If you see Python 3.11 or newer, continue.
+If not, download Python from:
+https://www.python.org/downloads/
+
+During installation, tick the "Add Python to PATH" option.
+
+2) Open the project files
+----------------------------------------------------
+Extract the ZIP file and open the project folder.
+Folder structure:
+- src
+- evaluation
+- scripts
+- docs
+- chroma_db
+- data
+- requirements.txt
+
+3) Go to the project folder in the terminal
+----------------------------------------------------
+Type the following command:
+
+cd C:\Users\username\Desktop\bitirme
+
+The path may be different on your computer.
+Use the actual path of your folder.
+
+4) Create a virtual environment
+----------------------------------------------------
+There are 3 ways to do this. Apply only the one that matches your terminal.
+
+Option A - Windows + PowerShell
+1. Type the following command:
+
+python -m venv venv
+
+2. Then type:
+
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+
+3. Then type:
+
+.\venv\Scripts\Activate.ps1
+
+4. When it is done, (venv) appears at the start of the terminal line.
+
+Option B - Windows + CMD
+1. Type the following command:
+
+python -m venv venv
+
+2. Then type:
+
+venv\Scripts\activate.bat
+
+3. When it is done, (venv) appears at the start of the terminal line.
+
+Option C - Mac or Linux
+1. Type the following command:
+
+python -m venv venv
+
+2. Then type:
+
+source venv/bin/activate
+
+3. When it is done, (venv) appears at the start of the terminal line.
+
+5) Install the required packages
+----------------------------------------------------
+With the virtual environment active, type:
+
+pip install -r requirements.txt
+
+This may take a while. Please wait.
+
+6) Create the .env file
+----------------------------------------------------
+This project needs a Groq API key.
+
+Step 1: Create a file inside the project folder.
+Step 2: Name the file .env
+Step 3: Write the following line into the file:
+
+GROQ_API_KEY="paste_your_groq_api_key_here"
+
+Step 4: How to get a Groq API key:
+
+1. Go to the following address in your browser:
+   https://console.groq.com
+
+2. Log in if you have an account.
+   If you don't, register with "Sign up".
+
+3. Open the "API Keys" or "API" section in the left menu.
+
+4. Click "Create API Key" or a similar button.
+
+5. Give it a name and create the key.
+
+6. Copy the generated key.
+
+7. Paste it into the .env file.
+   For example:
+
+GROQ_API_KEY="abc123xyz"
+
+Important: this key is secret.
+Do not share it with anyone.
+
+
+7) Start the application
+----------------------------------------------------
+With the virtual environment active, type:
+
+python src/app.py
+
+Then open your browser and go to:
+
+http://localhost:5000
+
+8) Be patient on first use
+----------------------------------------------------
+Some models may be downloaded the first time you run it.
+This can take 5 to 15 minutes.
+
+9) Troubleshooting
+----------------------------------------------------
+- Package errors: check that the virtual environment is active.
+- Key errors: make sure the .env file is filled in correctly.
+- Old data not showing up: make sure the chroma_db folder was copied correctly.
+
+10) Stop the application
+----------------------------------------------------
+Press Ctrl+C in the running terminal.

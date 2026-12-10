@@ -228,26 +228,26 @@ function t(key) {
    STATE
 ════════════════════════════════════════════ */
 let conversations = [];         // [{id, title, messages:[]}]
-let activeConvId  = null;       // Aktif sohbetin ID'si
-let isLoading     = false;      // İstek devam ediyor mu?
+let activeConvId = null;       // Aktif sohbetin ID'si
+let isLoading = false;      // İstek devam ediyor mu?
 
 /* ════════════════════════════════════════════
    DOM REFERANSLARI
 ════════════════════════════════════════════ */
-const sidebar       = document.getElementById('sidebar');
+const sidebar = document.getElementById('sidebar');
 const sidebarHeader = document.getElementById('sidebar-header');
-const convList      = document.getElementById('conv-list');
-const convSearch    = document.getElementById('conv-search');
-const newChatBtn    = document.getElementById('new-chat-btn');
+const convList = document.getElementById('conv-list');
+const convSearch = document.getElementById('conv-search');
+const newChatBtn = document.getElementById('new-chat-btn');
 
-const welcomeView   = document.getElementById('welcome-view');
-const welcomeInput  = document.getElementById('welcome-input');
-const welcomeSend   = document.getElementById('welcome-send');
+const welcomeView = document.getElementById('welcome-view');
+const welcomeInput = document.getElementById('welcome-input');
+const welcomeSend = document.getElementById('welcome-send');
 
-const chatView      = document.getElementById('chat-view');
-const chatInput     = document.getElementById('chat-input');
-const chatSend      = document.getElementById('chat-send');
-const messagesEl    = document.getElementById('messages');
+const chatView = document.getElementById('chat-view');
+const chatInput = document.getElementById('chat-input');
+const chatSend = document.getElementById('chat-send');
+const messagesEl = document.getElementById('messages');
 
 /* ════════════════════════════════════════════
    SIDEBAR
@@ -283,7 +283,7 @@ function saveConversations() {
 function createConversation(firstMessage) {
   const id = Date.now().toString();
   const title = firstMessage.length > 35 ? firstMessage.slice(0, 35) + '…' : firstMessage;
-  const conv  = { id, title, messages: [], createdAt: Date.now() };
+  const conv = { id, title, messages: [], createdAt: Date.now() };
   conversations.unshift(conv);
   saveConversations();
   return conv;
@@ -347,7 +347,7 @@ convSearch.addEventListener('input', () => renderConvList(convSearch.value));
 
 function openConversation(id) {
   activeConvId = id;
-  const conv   = getActiveConv();
+  const conv = getActiveConv();
   if (!conv) return;
 
   // Welcome → Chat geçişi
@@ -415,7 +415,7 @@ function showWelcomeView() {
   chatView.setAttribute('hidden', '');
   activeConvId = null;
   messagesEl.innerHTML = '';
-  
+
   // Arayüz sıfırlanırken tüm input kilitlerini aç ve temizle
   isLoading = false;
   if (typeof setInputsDisabled === 'function') setInputsDisabled(false);
@@ -428,7 +428,7 @@ function showWelcomeView() {
 }
 
 // Model seçicileri senkronize et — biri değişince diğeri de güncellenir
-(function() {
+(function () {
   const selW = document.getElementById('model-selector-welcome');
   const selC = document.getElementById('model-selector-chat');
   if (!selW || !selC) return;
@@ -439,15 +439,14 @@ function showWelcomeView() {
 // Geçerli model ID'leri — eski/deprecated değerleri sıfırla
 (function validateModelSelectors() {
   const VALID_MODELS = [
-    'llama-3.1-8b-instant',
-    'llama-3.3-70b-versatile',
-    'qwen/qwen3-32b'
+    'openai/gpt-oss-20b',
+    'openai/gpt-oss-120b'
   ];
   ['model-selector-welcome', 'model-selector-chat'].forEach(id => {
     const sel = document.getElementById(id);
     if (!sel) return;
     if (!VALID_MODELS.includes(sel.value)) {
-      sel.value = 'llama-3.1-8b-instant';
+      sel.value = 'openai/gpt-oss-20b';
     }
   });
 })();
@@ -478,19 +477,19 @@ async function sendMessage(text) {
 
   // Temizle input
   welcomeInput.value = '';
-  chatInput.value    = '';
+  chatInput.value = '';
   autoResize(chatInput);
   autoResize(welcomeInput);
 
   // SSE stream'i dinle
-  let aiText    = '';
+  let aiText = '';
   let aiSources = [];
   const _reqStart = Date.now(); // ← zamanlayıcı başlat
 
   try {
-    const selW  = document.getElementById('model-selector-welcome');
-    const selC  = document.getElementById('model-selector-chat');
-    const selectedModel = (selC && !selC.closest('[hidden]') ? selC : selW)?.value || 'llama-3.1-8b-instant';
+    const selW = document.getElementById('model-selector-welcome');
+    const selC = document.getElementById('model-selector-chat');
+    const selectedModel = (selC && !selC.closest('[hidden]') ? selC : selW)?.value || 'openai/gpt-oss-20b';
 
     const resp = await fetch('/api/chat', {
       method: 'POST',
@@ -500,9 +499,9 @@ async function sendMessage(text) {
 
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 
-    const reader  = resp.body.getReader();
+    const reader = resp.body.getReader();
     const decoder = new TextDecoder();
-    let   buffer  = '';
+    let buffer = '';
 
     // Typing indicator kaldır, boş AI balonu oluştur
     typingEl.remove();
@@ -577,7 +576,7 @@ function formatMessageContent(content, sources) {
   // Markdown Bold (**text**) ve İtalik (*text*)
   html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
   html = html.replace(/(?<!\w)\*(.*?)\*(?!\w)/g, '<em>$1</em>');
-  
+
   // Satır atlamaları
   html = html.replace(/\n/g, '<br>');
 
@@ -628,7 +627,7 @@ function renderActions(parentEl) {
   const actions = document.createElement('div');
   actions.className = 'msg-actions';
 
-  const likeBtn    = makeActionBtn('thumbs-up',   'Beğen');
+  const likeBtn = makeActionBtn('thumbs-up', 'Beğen');
   const dislikeBtn = makeActionBtn('thumbs-down', 'Beğenme');
 
   // Toggle mantığı: 2. tıklamada kaldır
@@ -700,7 +699,7 @@ function renderSources(parentEl, sources, aiText = "") {
 
   function renderList(srcArr, titleKey) {
     if (srcArr.length === 0) return;
-    
+
     // Eğer ayrım varsa başlık ekle
     if (citedIndices.size > 0 && unusedSources.length > 0) {
       const titleEl = document.createElement('div');
@@ -714,13 +713,13 @@ function renderSources(parentEl, sources, aiText = "") {
       const item = document.createElement('div');
       item.className = 'source-item';
       const num = `<span class="source-num">${src.originalIdx + 1}.</span> `;
-      
+
       if (typeof src === 'string') {
         item.innerHTML = num + escHtml(src);
       } else if (src && typeof src === 'object') {
         item.innerHTML = `${num}<a href="${src.url || '#'}" target="_blank" style="color: inherit; text-decoration: underline;">${escHtml(src.name || t('unknown_source'))} (${t('page')} ${src.page || '?'})</a>`;
       }
-      
+
       list.appendChild(item);
     });
   }
@@ -813,26 +812,26 @@ function scrollToBottom() {
 
 function setInputsDisabled(val) {
   welcomeInput.disabled = val;
-  welcomeSend.disabled  = val;
-  chatInput.disabled    = val;
-  chatSend.disabled     = val;
+  welcomeSend.disabled = val;
+  chatInput.disabled = val;
+  chatSend.disabled = val;
 }
 
 function escHtml(str) {
-  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function getRelativeTime(ts) {
   const diff = Date.now() - ts;
   const mins = Math.floor(diff / 60000);
-  const hrs  = Math.floor(diff / 3600000);
+  const hrs = Math.floor(diff / 3600000);
   const days = Math.floor(diff / 86400000);
   const locale = currentLang === 'en' ? 'en-US' : 'tr-TR';
-  if (mins < 1)   return t('time_now');
-  if (mins < 60)  return `${mins}${t('time_min')}`;
-  if (hrs  < 24)  return `${hrs}${t('time_hr')}`;
-  if (days < 7)   return `${days}${t('time_day')}`;
-  return new Date(ts).toLocaleDateString(locale, { day:'numeric', month:'short' });
+  if (mins < 1) return t('time_now');
+  if (mins < 60) return `${mins}${t('time_min')}`;
+  if (hrs < 24) return `${hrs}${t('time_hr')}`;
+  if (days < 7) return `${days}${t('time_day')}`;
+  return new Date(ts).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
 }
 
 /* ════════════════════════════════════════════
@@ -882,13 +881,13 @@ if (noteDbLink) {
 /* ════════════════════════════════════════════
    AYARLAR MODALI
 ════════════════════════════════════════════ */
-const settingsBtn     = document.getElementById('settings-btn');
+const settingsBtn = document.getElementById('settings-btn');
 const settingsOverlay = document.getElementById('settings-overlay');
-const settingsClose   = document.getElementById('settings-close');
-const darkModeToggle  = document.getElementById('dark-mode-toggle');
-const exportBtn       = document.getElementById('export-btn');
-const archiveBtn      = document.getElementById('archive-btn');
-const clearAllBtn     = document.getElementById('clear-all-btn');
+const settingsClose = document.getElementById('settings-close');
+const darkModeToggle = document.getElementById('dark-mode-toggle');
+const exportBtn = document.getElementById('export-btn');
+const archiveBtn = document.getElementById('archive-btn');
+const clearAllBtn = document.getElementById('clear-all-btn');
 
 function openSettings() {
   settingsOverlay.removeAttribute('hidden');
@@ -929,10 +928,10 @@ darkModeToggle.addEventListener('change', () => {
 // Sohbetleri Dışa Aktar
 function exportConversations() {
   const blob = new Blob([JSON.stringify(conversations, null, 2)], { type: 'application/json' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href     = url;
-  a.download = `charm-ai-sohbetler-${new Date().toISOString().slice(0,10)}.json`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `charm-ai-sohbetler-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -968,12 +967,12 @@ clearAllBtn.addEventListener('click', () => {
 /* ════════════════════════════════════════════
    DROPDOWN — BİLDİRİM & KULLANICI & DİL
 ════════════════════════════════════════════ */
-const notifBtn   = document.getElementById('notif-btn');
+const notifBtn = document.getElementById('notif-btn');
 const notifPanel = document.getElementById('notif-panel');
-const avatarBtn  = document.getElementById('avatar-btn');
-const userMenu   = document.getElementById('user-menu');
+const avatarBtn = document.getElementById('avatar-btn');
+const userMenu = document.getElementById('user-menu');
 const langToggleBtn = document.getElementById('lang-toggle-btn');
-const langMenu   = document.getElementById('lang-menu');
+const langMenu = document.getElementById('lang-menu');
 
 // Dropdown aç/kapat
 function toggleDropdown(panel) {
@@ -982,7 +981,7 @@ function toggleDropdown(panel) {
   notifPanel.setAttribute('hidden', '');
   userMenu.setAttribute('hidden', '');
   if (langMenu) langMenu.setAttribute('hidden', '');
-  
+
   // Kapalıysa aç
   if (!isOpen) {
     panel.removeAttribute('hidden');
@@ -1014,8 +1013,8 @@ function addNotification(convTitle, elapsedSec) {
 }
 
 function renderNotifications() {
-  const list     = document.getElementById('notif-list');
-  const empty    = document.getElementById('notif-empty');
+  const list = document.getElementById('notif-list');
+  const empty = document.getElementById('notif-empty');
   const clearBtn = document.getElementById('notif-clear-btn');
   if (!list) return;
 
@@ -1059,12 +1058,12 @@ if (langToggleBtn && langMenu) {
     e.stopPropagation();
     toggleDropdown(langMenu);
   });
-  
+
   document.getElementById('lang-tr-btn').addEventListener('click', () => {
     applyLanguage('tr');
     langMenu.setAttribute('hidden', '');
   });
-  
+
   document.getElementById('lang-en-btn').addEventListener('click', () => {
     applyLanguage('en');
     langMenu.setAttribute('hidden', '');
@@ -1109,16 +1108,16 @@ document.getElementById('dm-clear-all').addEventListener('click', () => {
    ONAY DİYALOĞU
 ════════════════════════════════════════════ */
 const confirmOverlay = document.getElementById('confirm-overlay');
-const confirmTitle   = document.getElementById('confirm-title');
-const confirmDesc    = document.getElementById('confirm-desc');
-const confirmCancel  = document.getElementById('confirm-cancel');
-const confirmOk      = document.getElementById('confirm-ok');
+const confirmTitle = document.getElementById('confirm-title');
+const confirmDesc = document.getElementById('confirm-desc');
+const confirmCancel = document.getElementById('confirm-cancel');
+const confirmOk = document.getElementById('confirm-ok');
 
 let _confirmCallback = null;
 
 function openConfirm(title, desc, onOk) {
   confirmTitle.textContent = title;
-  confirmDesc.textContent  = desc;
+  confirmDesc.textContent = desc;
   _confirmCallback = onOk;
   confirmOverlay.removeAttribute('hidden');
   if (window.lucide) lucide.createIcons();
@@ -1187,13 +1186,13 @@ const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecogni
 
 if (SpeechRecognition) {
   const recognition = new SpeechRecognition();
-  recognition.lang        = 'en-US';   // İngilizce sorular için
+  recognition.lang = 'en-US';   // İngilizce sorular için
   recognition.interimResults = true;   // Yazılırken anlık göster
-  recognition.continuous  = false;
+  recognition.continuous = false;
 
-  let activeInput   = null;  // Hangi textarea'ya yazılacak
-  let activeMicBtn  = null;  // Hangi mikrofon butonu aktif
-  let isListening   = false;
+  let activeInput = null;  // Hangi textarea'ya yazılacak
+  let activeMicBtn = null;  // Hangi mikrofon butonu aktif
+  let isListening = false;
 
   function startListening(inputEl, micBtn) {
     if (isListening) {
@@ -1201,7 +1200,7 @@ if (SpeechRecognition) {
       return;
     }
 
-    activeInput  = inputEl;
+    activeInput = inputEl;
     activeMicBtn = micBtn;
 
     try {
@@ -1253,10 +1252,10 @@ if (SpeechRecognition) {
     document.querySelector('.toast')?.remove();
 
     const messages = {
-      'not-allowed':  'Mikrofon izni verilmedi. Tarayıcı ayarlarından izin ver.',
-      'no-speech':    'Ses algılanamadı, tekrar dene.',
-      'network':      'Ağ hatası oluştu.',
-      'aborted':      '',  // Kullanıcı iptal etti, mesaj gösterme
+      'not-allowed': 'Mikrofon izni verilmedi. Tarayıcı ayarlarından izin ver.',
+      'no-speech': 'Ses algılanamadı, tekrar dene.',
+      'network': 'Ağ hatası oluştu.',
+      'aborted': '',  // Kullanıcı iptal etti, mesaj gösterme
     };
     const msg = messages[event.error] ?? `Hata: ${event.error}`;
     if (msg) showToast(msg, 4000);
@@ -1278,7 +1277,7 @@ if (SpeechRecognition) {
     const btn = document.getElementById(id);
     if (btn) {
       btn.disabled = true;
-      btn.title    = 'Tarayıcınız sesli girişi desteklemiyor (Chrome/Edge kullanın)';
+      btn.title = 'Tarayıcınız sesli girişi desteklemiyor (Chrome/Edge kullanın)';
       btn.style.opacity = '0.35';
     }
   });
@@ -1287,22 +1286,22 @@ if (SpeechRecognition) {
 /* ════════════════════════════════════════════
    VERİTABANI MODALİ
 ════════════════════════════════════════════ */
-const dbBtn      = document.getElementById('db-btn');
-const dbOverlay  = document.getElementById('db-overlay');
-const dbClose    = document.getElementById('db-close');
-const dropZone   = document.getElementById('drop-zone');
-const fileInput  = document.getElementById('file-input');
-const filePickBtn= document.getElementById('file-pick-btn');
-const urlInput   = document.getElementById('url-input');
-const urlUploadBtn= document.getElementById('url-upload-btn');
-const docSearch  = document.getElementById('doc-search');
-const docList    = document.getElementById('doc-list');
+const dbBtn = document.getElementById('db-btn');
+const dbOverlay = document.getElementById('db-overlay');
+const dbClose = document.getElementById('db-close');
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+const filePickBtn = document.getElementById('file-pick-btn');
+const urlInput = document.getElementById('url-input');
+const urlUploadBtn = document.getElementById('url-upload-btn');
+const docSearch = document.getElementById('doc-search');
+const docList = document.getElementById('doc-list');
 const docPagination = document.getElementById('doc-pagination');
 const docCountBadge = document.getElementById('doc-count-badge');
 const ingestProgress = document.getElementById('ingest-progress');
-const progressBar  = document.getElementById('progress-bar');
-const progressLabel= document.getElementById('progress-label');
-const progressCount= document.getElementById('progress-count');
+const progressBar = document.getElementById('progress-bar');
+const progressLabel = document.getElementById('progress-label');
+const progressCount = document.getElementById('progress-count');
 const progressFile = document.getElementById('progress-file');
 
 let _docPage = 1;
@@ -1353,14 +1352,14 @@ dropZone.addEventListener('drop', e => {
 urlUploadBtn.addEventListener('click', async () => {
   const url = urlInput.value.trim();
   if (!url) return;
-  
+
   // Arayüzü yükleniyor moduna al
   ingestProgress.removeAttribute('hidden');
   progressLabel.textContent = t('processing');
   progressCount.textContent = '';
-  progressBar.style.width   = '50%';
-  progressFile.textContent  = 'Downloading PDF...';
-  
+  progressBar.style.width = '50%';
+  progressFile.textContent = 'Downloading PDF...';
+
   try {
     const resp = await fetch('/api/upload-url', {
       method: 'POST',
@@ -1368,7 +1367,7 @@ urlUploadBtn.addEventListener('click', async () => {
       body: JSON.stringify({ url })
     });
     const data = await resp.json();
-    
+
     if (resp.ok) {
       urlInput.value = '';
       pollIngestStatus(); // Polling döngüsünü başlat
@@ -1396,12 +1395,12 @@ async function uploadFiles(files) {
   ingestProgress.removeAttribute('hidden');
   progressLabel.textContent = `${count} ${t('files_uploaded').split(',')[0]}...`;
   progressCount.textContent = '';
-  progressBar.style.width   = '0%';
-  progressFile.textContent  = '';
+  progressBar.style.width = '0%';
+  progressFile.textContent = '';
 
   try {
     const resp = await fetch('/api/upload', { method: 'POST', body: formData });
-    
+
     // Yanıt JSON değilse (örn. Flask 413 Payload Too Large HTML hatası döndürdüyse)
     const contentType = resp.headers.get('content-type');
     if (!contentType || !contentType.includes('application/json')) {
@@ -1441,21 +1440,21 @@ function pollIngestStatus() {
 async function checkIngestStatus() {
   try {
     const resp = await fetch('/api/ingest-status');
-    const s    = await resp.json();
+    const s = await resp.json();
 
     if (s.running) {
       ingestProgress.removeAttribute('hidden');
       const pct = s.total > 0 ? Math.round((s.current / s.total) * 100) : 0;
-      progressBar.style.width   = pct + '%';
+      progressBar.style.width = pct + '%';
       progressLabel.textContent = t('processing');
-      
+
       // Eğer henüz total 0 ise, modeller yükleniyordur
       if (s.total === 0) {
         progressCount.textContent = t('models_preparing');
       } else {
         const fileLbl = t('file_label');
         const chunkLbl = t('chunk_label');
-        
+
         if (s.total_chunks > 0) {
           progressCount.textContent = `${fileLbl}: ${s.current}/${s.total} | ${chunkLbl}: ${s.current_chunk}/${s.total_chunks}`;
           // Çubuğun genişliğini parçalanma yüzdesine göre ayarla
@@ -1466,18 +1465,18 @@ async function checkIngestStatus() {
           progressBar.style.width = '10%';
         }
       }
-      
-      progressFile.textContent  = s.current_file || '';
+
+      progressFile.textContent = s.current_file || '';
       return true;
 
     } else if (s.done) {
       ingestProgress.removeAttribute('hidden');
-      progressBar.style.width   = '100%';
+      progressBar.style.width = '100%';
       progressLabel.textContent = s.error
         ? `${t('error')}: ${s.error}`
         : `✓ ${s.added} ${t('files_added')}`;
       progressCount.textContent = '';
-      progressFile.textContent  = '';
+      progressFile.textContent = '';
       loadDocuments(1, docSearch.value);
 
       // 5 saniye sonra progress'i gizle
@@ -1566,7 +1565,7 @@ function renderPagination(current, total, query) {
   if (current > 1) makeBtn('‹', current - 1);
 
   const start = Math.max(1, current - 3);
-  const end   = Math.min(total, start + 6);
+  const end = Math.min(total, start + 6);
   for (let p = start; p <= end; p++) makeBtn(p, p, p === current);
 
   if (current < total) makeBtn('›', current + 1);
@@ -1583,9 +1582,9 @@ docSearch.addEventListener('input', () => {
    ARŞİV YÖNETİMİ
 ════════════════════════════════════════════ */
 const manageArchiveBtn = document.getElementById('manage-archive-btn');
-const archiveOverlay   = document.getElementById('archive-overlay');
-const archiveClose     = document.getElementById('archive-close');
-const archiveList      = document.getElementById('archive-list');
+const archiveOverlay = document.getElementById('archive-overlay');
+const archiveClose = document.getElementById('archive-close');
+const archiveList = document.getElementById('archive-list');
 
 function openArchiveModal() {
   closeSettings();
@@ -1634,13 +1633,13 @@ function renderArchiveList() {
     leftDiv.style.overflow = 'hidden';
     leftDiv.style.textOverflow = 'ellipsis';
     leftDiv.style.marginRight = '12px';
-    
+
     const icon = document.createElement('i');
     icon.setAttribute('data-lucide', 'archive');
     icon.style.marginRight = '8px';
     icon.style.verticalAlign = 'middle';
     icon.style.color = 'var(--text-muted)';
-    
+
     const span = document.createElement('span');
     span.textContent = conv.title;
     span.style.verticalAlign = 'middle';
@@ -1690,7 +1689,7 @@ function renderArchiveList() {
 /* ════════════════════════════════════════════
    RAG CONFIG PANELİ
 ════════════════════════════════════════════ */
-const ragConfigBtn   = document.getElementById('rag-config-btn');
+const ragConfigBtn = document.getElementById('rag-config-btn');
 const ragConfigPanel = document.getElementById('rag-config-panel');
 const ragConfigClose = document.getElementById('rag-config-close');
 
@@ -1714,8 +1713,8 @@ ragConfigClose.addEventListener('click', () => {
 // Panelin dışına tıklayınca kapat
 document.addEventListener('click', e => {
   if (!ragConfigPanel.hasAttribute('hidden') &&
-      !ragConfigPanel.contains(e.target) &&
-      !ragConfigBtn.contains(e.target)) {  // içindeki <i> ikonuna da tıklanabilsin
+    !ragConfigPanel.contains(e.target) &&
+    !ragConfigBtn.contains(e.target)) {  // içindeki <i> ikonuna da tıklanabilsin
     ragConfigPanel.setAttribute('hidden', '');
   }
 });
@@ -1724,14 +1723,14 @@ document.addEventListener('click', e => {
 async function loadRagConfig() {
   try {
     const resp = await fetch('/api/rag-config');
-    const cfg  = await resp.json();
+    const cfg = await resp.json();
 
     if (!cfg.use_reranker) {
       document.getElementById('cfg-reranker-model').value = 'none';
     } else {
       document.getElementById('cfg-reranker-model').value = cfg.reranker_model || 'BAAI/bge-reranker-v2-m3';
     }
-    
+
     function updateThresholdUI(isReranker, forceReset = false) {
       const thr = document.getElementById('cfg-threshold');
       const thrVal = document.getElementById('cfg-threshold-val');
@@ -1744,7 +1743,7 @@ async function loadRagConfig() {
       }
       thrVal.textContent = Number.isInteger(parseFloat(thr.value)) ? parseFloat(thr.value).toFixed(1) : parseFloat(thr.value).toFixed(2);
     }
-    
+
     window._updateThresholdUI = updateThresholdUI;
     updateThresholdUI(cfg.use_reranker, false);
     const initK = document.getElementById('cfg-initial-k');
@@ -1777,11 +1776,11 @@ function scheduleConfigSave() {
 async function saveRagConfig() {
   const selectedModel = document.getElementById('cfg-reranker-model').value;
   const payload = {
-    use_reranker:    selectedModel !== 'none',
-    reranker_model:  selectedModel !== 'none' ? selectedModel : undefined,
-    initial_top_k:  parseInt(document.getElementById('cfg-initial-k').value),
-    top_k:          parseInt(document.getElementById('cfg-top-k').value),
-    temperature:    parseFloat(document.getElementById('cfg-temp').value),
+    use_reranker: selectedModel !== 'none',
+    reranker_model: selectedModel !== 'none' ? selectedModel : undefined,
+    initial_top_k: parseInt(document.getElementById('cfg-initial-k').value),
+    top_k: parseInt(document.getElementById('cfg-top-k').value),
+    temperature: parseFloat(document.getElementById('cfg-temp').value),
     score_threshold: parseFloat(document.getElementById('cfg-threshold').value),
   };
   try {
@@ -1791,7 +1790,7 @@ async function saveRagConfig() {
       body: JSON.stringify(payload)
     });
     if (resp.ok) showCfgStatus('✓ Kaydedildi');
-    else         showCfgStatus('Kayıt hatası', true);
+    else showCfgStatus('Kayıt hatası', true);
   } catch {
     showCfgStatus('Bağlantı hatası', true);
   }
@@ -1810,8 +1809,8 @@ function showCfgStatus(msg, isError = false) {
   const slider = document.getElementById(id);
   const valMap = {
     'cfg-initial-k': 'cfg-initial-k-val',
-    'cfg-top-k':     'cfg-top-k-val',
-    'cfg-temp':      'cfg-temp-val',
+    'cfg-top-k': 'cfg-top-k-val',
+    'cfg-temp': 'cfg-temp-val',
     'cfg-threshold': 'cfg-threshold-val',
   };
   slider.addEventListener('input', () => {

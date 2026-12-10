@@ -1,5 +1,5 @@
-# GitHub dil istatistiklerinde arayuz (veya JS) dosyalarını yoksayması için
-arayuz/** linguist-vendored
+# Exclude design assets and frontend (JS/HTML/CSS) files from GitHub language statistics
+docs/design/** linguist-vendored
 *.js linguist-vendored
 *.html linguist-vendored
 *.css linguist-vendored

@@ -1,6 +1,6 @@
 """
-app.py — CHaRM-AI Flask Web Sunucusu
-RAG motorunu HTTP API'ye dönüştürür ve arayüzü sunar.
+app.py — CHaRM-AI Flask web server
+Exposes the RAG engine as an HTTP API and serves the user interface.
 """
 import os
 import sys
@@ -13,15 +13,19 @@ import requests
 import re
 from urllib.parse import urlparse
 
-# rag_engine.py'nin bulunduğu klasörü path'e ekle
+# Add the folder containing rag_engine.py to the import path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-# ── Sabitler ──────────────────────────────────────────────────────────────────
-BASE_DIR    = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # /bitirme
+# ── Constants ─────────────────────────────────────────────────────────────────
+BASE_DIR    = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # project root
 DATA_DIR    = os.path.join(BASE_DIR, "data")
 LOG_FILE    = os.path.join(BASE_DIR, "processed_files.log")
 ALLOWED_EXT = {".pdf", ".docx", ".doc"}
-MAX_MB      = 5000  # 5 GB Sınırı
+MAX_MB      = 5000  # 5 GB limit
+
+# Load .env early so settings such as APP_HOST are available before the RAG engine is imported
+from dotenv import load_dotenv
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 app = Flask(__name__)
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
@@ -36,7 +40,7 @@ def add_no_cache_headers(response):
     return response
 
 
-# ── Ingest durum takibi ───────────────────────────────────────────────────────
+# ── Ingestion status tracking ─────────────────────────────────────────────────
 _ingest_lock   = threading.Lock()
 _ingest_status = {
     "running":      False,
@@ -50,7 +54,7 @@ _ingest_status = {
 
 
 def run_ingest_background(specific_files=None):
-    """Ingest mantığını arka planda çalıştırır. specific_files verilirse sadece onları işler."""
+    """Runs the ingestion logic in the background. If specific_files is given, only those files are processed."""
     global _ingest_status
 
     with _ingest_lock:
@@ -101,15 +105,15 @@ def run_ingest_background(specific_files=None):
                 continue
 
             chunks = processor.split_documents(pages)
-            
+
             with _ingest_lock:
                 _ingest_status["total_chunks"] = len(chunks)
                 _ingest_status["current_chunk"] = 0
-                
+
             for batch_start in range(0, len(chunks), BATCH_SIZE):
                 batch = chunks[batch_start: batch_start + BATCH_SIZE]
                 store.add_chunks(batch)
-                
+
                 with _ingest_lock:
                     _ingest_status["current_chunk"] += len(batch)
 
@@ -168,9 +172,9 @@ def index():
 def chat():
     data    = request.get_json(force=True)
     message = (data.get("message") or "").strip()
-    model   = data.get("model") or None  # UI'dan seçilen model
+    model   = data.get("model") or None  # Model selected in the UI
     if not message:
-        return jsonify({"error": "Mesaj boş olamaz."}), 400
+        return jsonify({"error": "Message cannot be empty."}), 400
 
     def generate():
         try:
@@ -185,7 +189,7 @@ def chat():
                 payload = json.dumps({"type": "token", "content": chunk})
                 yield f"data: {payload}\n\n"
 
-            # Kaynaklari yapilandirilmis formatta gonder (isim + sayfa)
+            # Send sources in a structured format (name + page)
             structured_sources = result.get("structured_sources", [])
             yield f"data: {json.dumps({'type': 'sources', 'content': structured_sources})}\n\n"
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
@@ -201,17 +205,17 @@ def chat():
 
 @app.route("/api/serve-doc/<path:filename>")
 def serve_document(filename):
-    """Yuklenen PDF/DOCX dosyalarini tarayiciya sunar (kaynak linki icin).
-    
-    Dosya adi alt klasorlerde de olabilir (ornek: mission_reports/dosya.pdf),
-    bu yuzden DATA_DIR altinda recursive arama yapilir.
+    """Serves uploaded PDF/DOCX files to the browser (used by source links).
+
+    The file may live in a subfolder (e.g. mission_reports/file.pdf),
+    so DATA_DIR is searched recursively.
     """
-    # Path traversal saldirisina karsi koruma: DATA_DIR disina cikmaya izin verme
+    # Path traversal protection: do not allow escaping DATA_DIR
     requested_path = os.path.normpath(os.path.join(DATA_DIR, filename))
     if not requested_path.startswith(os.path.normpath(DATA_DIR)):
-        return jsonify({"error": "Gecersiz dosya yolu."}), 400
+        return jsonify({"error": "Invalid file path."}), 400
 
-    # 1. Tam yol ile dene (alt klasor desteği)
+    # 1. Try the full path (subfolder support)
     if os.path.isfile(requested_path):
         rel_dir  = os.path.dirname(os.path.relpath(requested_path, DATA_DIR))
         rel_dir  = rel_dir if rel_dir != '.' else ''
@@ -219,18 +223,18 @@ def serve_document(filename):
         serve_dir = os.path.join(DATA_DIR, rel_dir) if rel_dir else DATA_DIR
         return send_from_directory(serve_dir, base, as_attachment=False)
 
-    # 2. Sadece dosya adi ile DATA_DIR altinda recursive ara (klasor bilgisi yoksa)
+    # 2. Search DATA_DIR recursively by file name only (when no folder info is given)
     target_name = os.path.basename(filename)
     for dirpath, _, filenames in os.walk(DATA_DIR):
         if target_name in filenames:
             return send_from_directory(dirpath, target_name, as_attachment=False)
 
-    return jsonify({"error": "Dosya bulunamadi."}), 404
+    return jsonify({"error": "File not found."}), 404
 
 
 @app.route("/api/documents", methods=["GET"])
 def list_documents():
-    """Veritabanındaki işlenmiş dosyaları sayfalandırılmış döndürür."""
+    """Returns the processed files in the database, paginated."""
     page     = int(request.args.get("page", 1))
     per_page = int(request.args.get("per_page", 50))
     query    = request.args.get("q", "").lower().strip()
@@ -254,15 +258,15 @@ def list_documents():
 
 @app.route("/api/documents/<path:filename>", methods=["DELETE"])
 def delete_document(filename):
-    """Belirtilen dosyayı diskten, ChromaDB'den ve log'dan siler."""
+    """Deletes the given file from disk, ChromaDB and the processed-files log."""
     import chromadb
 
-    # 1. Güvenlik: path traversal koruması
+    # 1. Security: path traversal protection
     safe_name = os.path.basename(filename)
     if not safe_name:
-        return jsonify({"error": "Geçersiz dosya adı."}), 400
+        return jsonify({"error": "Invalid file name."}), 400
 
-    # 2. Dosyayı diskten bul ve sil (alt klasörler dahil)
+    # 2. Find the file on disk and delete it (including subfolders)
     deleted_file = False
     for dirpath, _, filenames in os.walk(DATA_DIR):
         if safe_name in filenames:
@@ -270,10 +274,10 @@ def delete_document(filename):
                 os.remove(os.path.join(dirpath, safe_name))
                 deleted_file = True
             except OSError as e:
-                return jsonify({"error": f"Dosya silinemedi: {e}"}), 500
+                return jsonify({"error": f"Could not delete file: {e}"}), 500
             break
 
-    # 3. ChromaDB'den ilgili chunk'ları sil
+    # 3. Delete the related chunks from ChromaDB
     try:
         chroma_path = os.path.join(BASE_DIR, "chroma_db")
         client      = chromadb.PersistentClient(path=chroma_path)
@@ -282,10 +286,17 @@ def delete_document(filename):
         if results["ids"]:
             collection.delete(ids=results["ids"])
     except Exception as e:
-        # ChromaDB hatası olsa bile log'dan sil ve devam et
+        # Even if ChromaDB fails, remove the entry from the log and continue
         pass
 
-    # 4. Log dosyasından satırı kaldır
+    # 4. Delete the related chunks from the keyword (BM25) index used by hybrid search
+    try:
+        from keyword_index import KeywordIndex
+        KeywordIndex().delete_source(safe_name)
+    except Exception as e:
+        print(f"Warning: could not delete '{safe_name}' from the keyword index: {e}")
+
+    # 5. Remove the line from the log file
     if os.path.exists(LOG_FILE):
         with open(LOG_FILE, "r", encoding="utf-8") as f:
             lines = f.readlines()
@@ -300,9 +311,9 @@ def delete_document(filename):
 
 @app.route("/api/upload", methods=["POST"])
 def upload_file():
-    """PDF/DOCX yükler ve ingest'i tetikler."""
+    """Uploads PDF/DOCX files and triggers ingestion."""
     if "file" not in request.files:
-        return jsonify({"error": "Dosya bulunamadı."}), 400
+        return jsonify({"error": "No file provided."}), 400
 
     files   = request.files.getlist("file")
     saved   = []
@@ -321,7 +332,7 @@ def upload_file():
         saved.append(safe_name)
 
     if not saved:
-        return jsonify({"error": "Hiçbir geçerli dosya kaydedilemedi.", "skipped": skipped}), 400
+        return jsonify({"error": "No valid files could be saved.", "skipped": skipped}), 400
 
     if not _ingest_status["running"]:
         full_paths = [os.path.join(DATA_DIR, name) for name in saved]
@@ -329,17 +340,17 @@ def upload_file():
         t.start()
 
     return jsonify({
-        "message": f"{len(saved)} dosya yüklendi, işleme başlandı.",
+        "message": f"{len(saved)} file(s) uploaded, processing started.",
         "saved":   saved,
         "skipped": skipped,
     })
 
 @app.route("/api/upload-url", methods=["POST"])
 def upload_url():
-    """Verilen URL'den PDF indirir ve ingest'i tetikler."""
+    """Downloads a PDF from the given URL and triggers ingestion."""
     data = request.get_json(force=True)
     if not data or "url" not in data:
-        return jsonify({"error": "URL bulunamadı."}), 400
+        return jsonify({"error": "URL not provided."}), 400
 
     url = data["url"].strip()
     if not url.startswith("http"):
@@ -353,18 +364,18 @@ def upload_url():
         r.raise_for_status()
 
         content_type = r.headers.get("Content-Type", "")
-        # UNESCO belgelerinde genellikle "application/pdf" döner
+        # UNESCO documents usually return "application/pdf"
         if "pdf" not in content_type.lower() and "document" not in content_type.lower():
-            return jsonify({"error": f"Geçersiz dosya tipi ({content_type}). Sadece PDF/DOCX desteklenir."}), 400
+            return jsonify({"error": f"Invalid file type ({content_type}). Only PDF/DOCX are supported."}), 400
 
-        # Dosya adını belirle
+        # Determine the file name
         filename = None
         cd = r.headers.get("Content-Disposition")
         if cd:
             match = re.search(r'filename="?([^"]+)"?', cd)
             if match:
                 filename = match.group(1)
-        
+
         if not filename:
             parsed = urlparse(url)
             basename = os.path.basename(parsed.path)
@@ -374,43 +385,44 @@ def upload_url():
                     filename += ".pdf"
             else:
                 filename = "downloaded_document.pdf"
-                
+
         safe_name = secure_filename(filename)
         if not safe_name:
             safe_name = "downloaded_document.pdf"
-            
+
         os.makedirs(DATA_DIR, exist_ok=True)
         dest = os.path.join(DATA_DIR, safe_name)
-        
+
         with open(dest, 'wb') as f:
             for chunk in r.iter_content(chunk_size=8192):
                 if chunk:
                     f.write(chunk)
-                    
-        # Ingestion başlat
+
+        # Start ingestion
         if not _ingest_status["running"]:
             t = threading.Thread(target=run_ingest_background, args=([dest],), daemon=True)
             t.start()
-            
+
         return jsonify({"ok": True, "saved": [safe_name]})
 
     except Exception as e:
-        return jsonify({"error": f"İndirme hatası: {str(e)}"}), 500
+        return jsonify({"error": f"Download error: {str(e)}"}), 500
 
 
 @app.route("/api/ingest-status", methods=["GET"])
 def ingest_status_route():
-    """Anlık ingest durumu (frontend polling için)."""
+    """Current ingestion status (polled by the frontend)."""
     with _ingest_lock:
         return jsonify(dict(_ingest_status))
 
 
 @app.route("/api/rag-config", methods=["GET"])
 def get_rag_config():
-    """Mevcut RAG konfigürasyonunu döndürür."""
+    """Returns the current RAG configuration."""
     import rag_engine
     return jsonify({
         "use_reranker":    rag_engine.USE_RERANKER,
+        "use_hybrid":      rag_engine.USE_HYBRID,
         "reranker_model":  rag_engine.RERANKER_MODEL,
         "initial_top_k":  rag_engine.INITIAL_TOP_K,
         "top_k":          rag_engine.TOP_K,
@@ -421,21 +433,24 @@ def get_rag_config():
 
 @app.route("/api/rag-config", methods=["POST"])
 def set_rag_config():
-    """RAG parametrelerini runtime'da günceller."""
+    """Updates RAG parameters at runtime."""
     import rag_engine
     data = request.get_json(force=True)
 
     if "use_reranker" in data:
         val = bool(data["use_reranker"])
         rag_engine.USE_RERANKER = val
-        # Reranker değişince threshold da güncelle
+        # Update the threshold when the reranker setting changes
         rag_engine.SCORE_THRESHOLD = -2.0 if val else 0.50
+
+    if "use_hybrid" in data:
+        rag_engine.USE_HYBRID = bool(data["use_hybrid"])
 
     if "reranker_model" in data:
         new_model = str(data["reranker_model"])
         if new_model != rag_engine.RERANKER_MODEL:
             rag_engine.RERANKER_MODEL = new_model
-            rag_engine._reranker_instance = None # Modeli hafızadan sil ki bir dahakine yenisi yüklensin
+            rag_engine._reranker_instance = None # Drop the model from memory so the new one is loaded next time
 
     if "initial_top_k" in data:
         v = int(data["initial_top_k"])
@@ -463,8 +478,11 @@ def set_rag_config():
 
 if __name__ == "__main__":
     print("=" * 60)
-    print("  CHaRM-AI Web Arayüzü Başlatılıyor...")
-    print("  http://localhost:5000 adresini tarayıcında aç")
-    print("  (İlk soru sorulduğunda yapay zeka modelleri yüklenecektir)")
+    print("  Starting the CHaRM-AI web interface...")
+    print("  Open http://localhost:5000 in your browser")
+    print("  (AI models will be loaded when the first question is asked)")
     print("=" * 60)
-    app.run(debug=False, host="0.0.0.0", port=5000, threaded=True)
+    # Listen on localhost only by default: the API has no authentication yet,
+    # so it must not be reachable from the network. Override with APP_HOST=0.0.0.0 in .env if needed.
+    host = os.getenv("APP_HOST", "127.0.0.1")
+    app.run(debug=False, host=host, port=5000, threaded=True)

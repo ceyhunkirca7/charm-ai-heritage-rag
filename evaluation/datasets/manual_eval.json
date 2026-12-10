@@ -1,0 +1,226 @@
+[
+  {
+    "idx":1,
+    "my_faith":1.0,
+    "my_ans_rel":0.95,
+    "my_ctx_prec":1.0,
+    "notlar":"Tam destekli. Cevap kapsamli, soru tam karsilanmis. Contexte alakali."
+  },
+  {
+    "idx":2,
+    "my_faith":0.95,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.9,
+    "notlar":"Neredeyse tamami contexttan. Cevap soruyu karsilamasina ragmen, context-5 biraz uzak."
+  },
+  {
+    "idx":3,
+    "my_faith":0.7,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.85,
+    "notlar":"Context 1 ve 5 cok iyi. Ancak resp. item 1-6 icinden 1,5 ve 6 direkt contexttan degil; orta guven."
+  },
+  {
+    "idx":4,
+    "my_faith":1.0,
+    "my_ans_rel":0.95,
+    "my_ctx_prec":0.9,
+    "notlar":"Butun iddialar context-3e dayali. Cevap tam ve soru odakli. Context-4 biraz uzak."
+  },
+  {
+    "idx":5,
+    "my_faith":1.0,
+    "my_ans_rel":0.0,
+    "my_ctx_prec":0.85,
+    "notlar":"Model dogru sekilde Not available dedi (belgede cevap yok). Ans_rel=0 cunku soru cevaplanamadi. Context alakali ama yetersiz."
+  },
+  {
+    "idx":6,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.9,
+    "notlar":"Tum iddialar contexttan. Cevap soruyu iyi karsilar. Context-5 liste formatinda, az bilgi iceriyor."
+  },
+  {
+    "idx":7,
+    "my_faith":1.0,
+    "my_ans_rel":0.8,
+    "my_ctx_prec":0.75,
+    "notlar":"Cevap faithfuldir fakat soru genel, cevap dogal\/ekosistem odakli kaldi. Context-5 Kirilca metin, anlamsiz."
+  },
+  {
+    "idx":8,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.85,
+    "notlar":"Faithfulness yuksek. Cevap farki iyi acikliyor. Context biribiyle cakisiyor."
+  },
+  {
+    "idx":9,
+    "my_faith":1.0,
+    "my_ans_rel":0.95,
+    "my_ctx_prec":0.95,
+    "notlar":"Istanbul raporlarindan alinmis. Tum oneriler contexttan. Soru kapsami iyi karsilanmis."
+  },
+  {
+    "idx":10,
+    "my_faith":1.0,
+    "my_ans_rel":0.95,
+    "my_ctx_prec":1.0,
+    "notlar":"Onceliklendirme listesi tamamen contexttan alinmis. Soru tam karsilanmis."
+  },
+  {
+    "idx":11,
+    "my_faith":1.0,
+    "my_ans_rel":0.85,
+    "my_ctx_prec":0.95,
+    "notlar":"Uc oncelik contexttan. Ancak 3. madde context-2 den tam alintiya ragmen baska soyleniyor."
+  },
+  {
+    "idx":12,
+    "my_faith":0.85,
+    "my_ans_rel":0.85,
+    "my_ctx_prec":0.8,
+    "notlar":"Bazi iddialar context icinde var fakat resp. context-3 ve 4u kendinden yorumlamis, hafif hallucination riski."
+  },
+  {
+    "idx":13,
+    "my_faith":0.8,
+    "my_ans_rel":0.75,
+    "my_ctx_prec":0.7,
+    "notlar":"Item 2 (ageing population) context icinde var fakat soruyla baglantisi zayif. Context-3 ve 4 uzak."
+  },
+  {
+    "idx":14,
+    "my_faith":1.0,
+    "my_ans_rel":0.95,
+    "my_ctx_prec":0.9,
+    "notlar":"Tum maddeler contexttan, soru odakli. Context-4 biraz uzak ama yararli."
+  },
+  {
+    "idx":15,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.95,
+    "notlar":"Sicaklik, nem, don dongusu vs. hepsi contexttan. Soru karsilanmis."
+  },
+  {
+    "idx":16,
+    "my_faith":0.9,
+    "my_ans_rel":0.85,
+    "my_ctx_prec":0.8,
+    "notlar":"Cevap genel, context spesifik. Bir iki iddia context-disindan gelir gibi. Context-3 uzak."
+  },
+  {
+    "idx":17,
+    "my_faith":1.0,
+    "my_ans_rel":0.85,
+    "my_ctx_prec":0.85,
+    "notlar":"Faithfulness yuksek. Cevap biraz genel kalmis, soru daha spesifik istiyor."
+  },
+  {
+    "idx":18,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.9,
+    "notlar":"Tum maddeler contexttan. Soru iyi karsilanmis. Context genel ama alakali."
+  },
+  {
+    "idx":19,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.9,
+    "notlar":"Context ve cevap uyumlu. Soru odakli bir cevap. Context-5 biraz tekrar iceriyor."
+  },
+  {
+    "idx":20,
+    "my_faith":0.8,
+    "my_ans_rel":0.8,
+    "my_ctx_prec":0.75,
+    "notlar":"Kismicevap. Bazi maddeler contextin genis yorumlanmasindan geliyor."
+  },
+  {
+    "idx":21,
+    "my_faith":1.0,
+    "my_ans_rel":0.95,
+    "my_ctx_prec":0.95,
+    "notlar":"Mekke Acik Hava Muzesi spesifik sorgu. Cevap contexttan ve soru tam karsilanmis."
+  },
+  {
+    "idx":22,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.85,
+    "notlar":"Cevap contextten. Soru biraz genis, cevap iyi odaklanmis."
+  },
+  {
+    "idx":23,
+    "my_faith":1.0,
+    "my_ans_rel":0.95,
+    "my_ctx_prec":0.9,
+    "notlar":"MOSE projesi kritikleri context-1den. Soru odakli cevap."
+  },
+  {
+    "idx":24,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.9,
+    "notlar":"Anastylosis sinirlari contexttan. Soru karsilanmis."
+  },
+  {
+    "idx":25,
+    "my_faith":1.0,
+    "my_ans_rel":0.0,
+    "my_ctx_prec":0.5,
+    "notlar":"Not available dogru cevap. Context alakasiz (Sinan koprusu bilgisi yok). Ctx_prec dusuk."
+  },
+  {
+    "idx":26,
+    "my_faith":1.0,
+    "my_ans_rel":0.0,
+    "my_ctx_prec":0.45,
+    "notlar":"Not available dogru. Context Efes hakinda ama 1920 listesi sorusuna cevap yok. Ctx_prec dusuk."
+  },
+  {
+    "idx":27,
+    "my_faith":0.9,
+    "my_ans_rel":0.75,
+    "my_ctx_prec":0.85,
+    "notlar":"Kismi: context dogrudan cevaplamadi, model hafif yorumlama yapti. Makul."
+  },
+  {
+    "idx":28,
+    "my_faith":1.0,
+    "my_ans_rel":0.0,
+    "my_ctx_prec":0.55,
+    "notlar":"Not available dogru. Context ahsap mimarisi ve yangin hakkinda ama Kyoto+Buganda meseleleri spesifik degil."
+  },
+  {
+    "idx":29,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.9,
+    "notlar":"Ekstrem hava olaylari listesi contexttan. Soru iyi karsilanmis."
+  },
+  {
+    "idx":30,
+    "my_faith":0.9,
+    "my_ans_rel":0.85,
+    "my_ctx_prec":0.9,
+    "notlar":"Etik kriterler contexttan. Bir iddia dolaylidan geliyor. Soru odakli."
+  },
+  {
+    "idx":31,
+    "my_faith":1.0,
+    "my_ans_rel":0.0,
+    "my_ctx_prec":0.6,
+    "notlar":"Not available dogru. Context DRR strateji bahseder ama geleneksel bilgi konsepti yok. Ctx uzak."
+  },
+  {
+    "idx":32,
+    "my_faith":1.0,
+    "my_ans_rel":0.9,
+    "my_ctx_prec":0.85,
+    "notlar":"Sendai cercevesi contexttan. Soru iyi karsilanmis."
+  }
+]
