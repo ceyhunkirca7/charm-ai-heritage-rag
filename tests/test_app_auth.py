@@ -1,0 +1,400 @@
+"""
+Tests for sign-in, sign-up, guest sessions and access rules in the web app
+(src/web_auth.py and the routes in src/app.py).
+
+Each test uses its own temporary account database and a fake clock; no models, document
+database or network are used.
+
+Run from the project root:
+    python -m unittest discover -s tests -v
+"""
+import os
+import sys
+import json
+import tempfile
+import unittest
+from unittest import mock
+
+from werkzeug.security import generate_password_hash as real_generate_password_hash
+
+# A fixed key for the tests, set before the app is imported, so no key file is written
+os.environ.setdefault("SECRET_KEY", "test-secret-key")
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import auth
+import rag_engine
+import web_auth
+import workspaces
+import app as web_app
+from workspace_fakes import FakeLinkDownloader, make_manager
+
+DAY = 24 * 3600
+
+
+class FakeClock:
+    def __init__(self, now=1_800_000_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+def fast_hash(password):
+    return real_generate_password_hash(password, method="pbkdf2:sha256:1000")
+
+
+class AppTestCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        patcher = mock.patch.object(auth, "generate_password_hash", fast_hash)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.app = web_app.app
+        saved = {key: self.app.config[key] for key in ("USER_STORE", "ALLOW_REGISTRATION", "ALLOW_GUESTS", "WORKSPACES",
+                                                       "LINK_DOWNLOADER")}
+        self.addCleanup(self.app.config.update, saved)
+        self.addCleanup(web_auth.reset_limits, self.app)
+
+        self.clock = FakeClock()
+        self.store = auth.UserStore(os.path.join(tmp.name, "users.db"), clock=self.clock)
+        # Uploaded documents go to a temporary folder (never the project's user_data) and are only
+        # processed when a test runs the queue
+        self.workspaces = make_manager(os.path.join(tmp.name, "user_data"), self.account_role, clock=self.clock)
+        # Links are "downloaded" from a fake that never opens a connection
+        self.links = FakeLinkDownloader()
+        self.app.config.update(USER_STORE=self.store, ALLOW_REGISTRATION=True, ALLOW_GUESTS=True,
+                               WORKSPACES=self.workspaces, LINK_DOWNLOADER=self.links)
+        web_auth.reset_limits(self.app, clock=self.clock)
+
+        self.admin = self.store.create_user("admin1", "admin-pass-1", role="admin")
+        self.user = self.store.create_user("user1", "user-pass-1", role="user")
+        self.client = self.app.test_client()
+
+    def account_role(self, account_id):
+        user = self.store.get(account_id)
+        return user.role if user else None
+
+    def login(self, username, password, client=None):
+        return (client or self.client).post("/api/auth/login", json={"username": username, "password": password})
+
+    def login_guest(self, client=None):
+        return (client or self.client).post("/api/auth/guest")
+
+    def me(self, client=None):
+        return (client or self.client).get("/api/auth/me")
+
+    def assertError(self, response, status, code):
+        self.assertEqual(response.status_code, status, response.get_data(as_text=True))
+        self.assertEqual(response.get_json()["code"], code)
+
+
+class AnonymousAccessTests(AppTestCase):
+    def test_every_route_declares_who_may_use_it(self):
+        for endpoint, view in self.app.view_functions.items():
+            if endpoint == "static":
+                continue
+            with self.subTest(endpoint=endpoint):
+                self.assertTrue(getattr(view, "allowed_roles", None), f"{endpoint} has no @allow(...)")
+
+    def test_every_private_route_needs_sign_in(self):
+        for rule in self.app.url_map.iter_rules():
+            view = self.app.view_functions[rule.endpoint]
+            if rule.endpoint == "static" or web_auth.ANYONE in view.allowed_roles:
+                continue
+            path = rule.rule.replace("<path:filename>", "report.pdf").replace("<doc_id>", "0123456789abcdef")
+            for method in sorted(rule.methods - {"HEAD", "OPTIONS"}):
+                with self.subTest(path=path, method=method):
+                    response = self.client.open(path, method=method)
+                    if path.startswith("/api/"):
+                        self.assertError(response, 401, "login_required")
+                    else:
+                        self.assertEqual(response.status_code, 302)
+                        self.assertTrue(response.headers["Location"].endswith("/login"))
+
+    def test_sign_in_page_is_public_and_loads_no_outside_scripts(self):
+        response = self.client.get("/login")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('id="login-form"', html)
+        self.assertIn('id="register-form"', html)
+        self.assertIn('id="guest-btn"', html)
+        self.assertNotIn("unpkg.com", html)
+        self.assertNotIn('<script src="http', html)
+
+    def test_security_headers(self):
+        response = self.client.get("/login")
+        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+
+
+class SignInTests(AppTestCase):
+    def test_sign_in_sets_a_protected_cookie(self):
+        response = self.login("admin1", "admin-pass-1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["user"]["role"], "admin")
+        cookie = response.headers["Set-Cookie"]
+        self.assertIn("charm_session=", cookie)
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Lax", cookie)
+        self.assertEqual(self.me().get_json()["user"]["username"], "admin1")
+
+    def test_username_ignores_case(self):
+        self.assertEqual(self.login("ADMIN1", "admin-pass-1").status_code, 200)
+
+    def test_wrong_password_and_unknown_user_get_the_same_answer(self):
+        wrong_password = self.login("admin1", "not-the-password")
+        unknown_user = self.login("nobody", "not-the-password")
+        self.assertError(wrong_password, 401, "invalid_credentials")
+        self.assertEqual(wrong_password.get_json(), unknown_user.get_json())
+        self.assertEqual(self.me().status_code, 401)
+
+    def test_missing_fields(self):
+        self.assertError(self.client.post("/api/auth/login", json={"username": "admin1"}), 400, "missing_fields")
+        self.assertError(self.client.post("/api/auth/login", data="not json"), 400, "missing_fields")
+
+    def test_guests_cannot_sign_in_with_a_password(self):
+        guest = self.store.create_guest()
+        self.assertError(self.login(guest.username, "anything-at-all"), 401, "invalid_credentials")
+
+    def test_too_many_wrong_passwords_block_for_15_minutes(self):
+        for _ in range(5):
+            self.assertError(self.login("admin1", "wrong-guess"), 401, "invalid_credentials")
+        blocked = self.login("admin1", "admin-pass-1")  # even the right password waits
+        self.assertError(blocked, 429, "too_many_attempts")
+        self.assertEqual(blocked.headers["Retry-After"], str(15 * 60))
+        self.clock.advance(15 * 60)
+        self.assertEqual(self.login("admin1", "admin-pass-1").status_code, 200)
+
+    def test_successful_sign_in_resets_the_count(self):
+        for _ in range(4):
+            self.login("admin1", "wrong-guess")
+        self.assertEqual(self.login("admin1", "admin-pass-1").status_code, 200)
+        for _ in range(4):
+            self.login("admin1", "wrong-guess")
+        self.assertEqual(self.login("admin1", "admin-pass-1").status_code, 200)
+
+    def test_too_many_failures_from_one_address(self):
+        for i in range(20):
+            self.login(f"nobody{i}", "wrong-guess")
+        self.assertError(self.login("user1", "user-pass-1"), 429, "too_many_attempts")
+
+    def test_signed_in_visitor_skips_the_sign_in_page(self):
+        self.login("user1", "user-pass-1")
+        response = self.client.get("/login")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/"))
+
+
+class SignUpTests(AppTestCase):
+    def register(self, username, password, **extra):
+        return self.client.post("/api/auth/register", json={"username": username, "password": password, **extra})
+
+    def test_sign_up_creates_a_user_and_signs_in(self):
+        response = self.register("zeynep", "zeynep-pass-1")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["user"]["role"], "user")
+        self.assertEqual(self.me().get_json()["user"]["username"], "zeynep")
+
+    def test_sign_up_cannot_create_an_admin(self):
+        response = self.register("zeynep", "zeynep-pass-1", role="admin")
+        self.assertEqual(response.get_json()["user"]["role"], "user")
+        self.assertEqual(self.store.get_by_username("zeynep").role, "user")
+
+    def test_refused_sign_ups(self):
+        self.assertError(self.register("USER1", "other-pass-1"), 409, "username_taken")
+        self.assertError(self.register("a b", "zeynep-pass-1"), 400, "invalid_username")
+        self.assertError(self.register("guest-x1", "zeynep-pass-1"), 400, "reserved_username")
+        self.assertError(self.register("zeynep", "short"), 400, "weak_password")
+        self.assertIsNone(self.store.get_by_username("zeynep"))
+
+    def test_sign_up_can_be_closed(self):
+        self.app.config["ALLOW_REGISTRATION"] = False
+        self.assertError(self.register("zeynep", "zeynep-pass-1"), 403, "registration_closed")
+        html = self.client.get("/login").get_data(as_text=True)
+        self.assertNotIn('id="register-form"', html)
+        self.assertIn('id="login-form"', html)
+
+    def test_sign_ups_per_address_are_limited(self):
+        for i in range(5):
+            self.assertEqual(self.register(f"person{i}", "person-pass-1").status_code, 201)
+        self.assertError(self.register("person5", "person-pass-1"), 429, "too_many_attempts")
+
+
+class GuestTests(AppTestCase):
+    def test_guest_session(self):
+        response = self.login_guest()
+        self.assertEqual(response.status_code, 201)
+        user = response.get_json()["user"]
+        self.assertEqual(user["role"], "guest")
+        self.assertEqual(user["expires_at"], self.clock.now + auth.GUEST_LIFETIME)
+        self.assertEqual(self.me().get_json()["user"]["id"], user["id"])
+
+    def test_guest_logout_deletes_the_guest(self):
+        guest_id = self.login_guest().get_json()["user"]["id"]
+        self.assertEqual(self.client.post("/api/auth/logout").status_code, 200)
+        self.assertIsNone(self.store.get(guest_id))
+        self.assertError(self.me(), 401, "login_required")
+        # ... and their documents with it, in the background
+        self.assertIn(workspaces.DELETE_JOB_KEY, self.workspaces.queue.jobs(guest_id))
+
+    def test_expired_guests_lose_their_documents(self):
+        guest_id = self.login_guest().get_json()["user"]["id"]
+        self.clock.advance(auth.GUEST_LIFETIME)
+        self.client = self.app.test_client()
+        self.login_guest()  # a new guest session purges the expired ones
+        self.assertIn(workspaces.DELETE_JOB_KEY, self.workspaces.queue.jobs(guest_id))
+
+    def test_guest_is_deleted_after_24_hours(self):
+        guest_id = self.login_guest().get_json()["user"]["id"]
+        self.clock.advance(auth.GUEST_LIFETIME - 60)
+        self.assertEqual(self.me().status_code, 200)
+        self.clock.advance(60)
+        self.assertError(self.me(), 401, "session_expired")
+        self.assertIsNone(self.store.get(guest_id))
+
+    def test_guests_can_be_turned_off(self):
+        self.app.config["ALLOW_GUESTS"] = False
+        self.assertError(self.login_guest(), 403, "guests_closed")
+        self.assertNotIn('id="guest-btn"', self.client.get("/login").get_data(as_text=True))
+
+    def test_guest_sessions_per_address_are_limited(self):
+        for _ in range(20):
+            self.assertEqual(self.login_guest().status_code, 201)
+        self.assertError(self.login_guest(), 429, "too_many_attempts")
+
+
+class RoleAccessTests(AppTestCase):
+    ADMIN_ONLY = [
+        ("GET", "/api/documents"),
+        ("DELETE", "/api/documents/report.pdf"),
+        ("POST", "/api/upload"),
+        ("POST", "/api/upload-url"),
+        ("GET", "/api/ingest-status"),
+        ("GET", "/api/rag-config"),
+        ("POST", "/api/rag-config"),
+        ("GET", "/api/serve-doc/report.pdf"),
+    ]
+
+    def test_users_and_guests_cannot_use_admin_routes(self):
+        for label, sign_in in (("user", lambda: self.login("user1", "user-pass-1")), ("guest", self.login_guest)):
+            client = self.app.test_client()
+            self.client = client
+            sign_in()
+            for method, path in self.ADMIN_ONLY:
+                with self.subTest(role=label, method=method, path=path):
+                    response = client.open(path, method=method, json={"top_k": 3, "url": "https://example.org/a.pdf"})
+                    self.assertError(response, 403, "forbidden")
+
+    def test_refused_settings_change_changes_nothing(self):
+        before = rag_engine.TOP_K
+        self.login("user1", "user-pass-1")
+        self.client.post("/api/rag-config", json={"top_k": before + 1})
+        self.assertEqual(rag_engine.TOP_K, before)
+
+    def test_admin_can_use_admin_routes(self):
+        self.login("admin1", "admin-pass-1")
+        self.assertEqual(self.client.get("/api/rag-config").status_code, 200)
+        self.assertEqual(self.client.get("/api/ingest-status").status_code, 200)
+
+    def test_admins_have_no_personal_workspace(self):
+        self.login("admin1", "admin-pass-1")
+        for method, path in (("GET", "/api/my-documents"), ("POST", "/api/my-documents"),
+                             ("DELETE", "/api/my-documents/0123456789abcdef"),
+                             ("GET", "/api/my-documents/0123456789abcdef/file")):
+            with self.subTest(method=method, path=path):
+                self.assertError(self.client.open(path, method=method), 403, "forbidden")
+
+    def test_users_and_guests_do_not_search_the_main_database(self):
+        def must_not_run(*args, **kwargs):
+            raise AssertionError("the main database was searched")
+        with mock.patch.object(rag_engine, "ask_stream", must_not_run):
+            self.login("user1", "user-pass-1")
+            self.assertError(self.client.post("/api/chat", json={"message": "threats?"}), 409, "no_documents")
+            self.client = self.app.test_client()
+            self.login_guest()
+            self.assertError(self.client.post("/api/chat", json={"message": "threats?"}), 409, "no_documents")
+
+    def test_main_page_knows_the_role_and_holds_no_secrets(self):
+        for username, password, role in (("admin1", "admin-pass-1", "admin"), ("user1", "user-pass-1", "user")):
+            client = self.app.test_client()
+            self.login(username, password, client=client)
+            html = client.get("/").get_data(as_text=True)
+            with self.subTest(role=role):
+                self.assertIn(f'class="role-{role}"', html)
+                start = html.index('id="charm-user" type="application/json">') + len('id="charm-user" type="application/json">')
+                data = json.loads(html[start:html.index("</script>", start)])
+                self.assertEqual(data["username"], username)
+                self.assertNotIn("pbkdf2", html)
+                self.assertNotIn("scrypt", html)
+                self.assertNotIn(password, html)
+
+
+class SessionTests(AppTestCase):
+    def test_logout(self):
+        self.login("admin1", "admin-pass-1")
+        self.client.post("/api/auth/logout")
+        self.assertError(self.me(), 401, "login_required")
+        self.assertIsNotNone(self.store.get(self.admin.id))  # only guests are deleted on logout
+
+    def test_password_change_signs_out(self):
+        self.login("user1", "user-pass-1")
+        self.store.set_password("user1", "brand-new-pass")
+        self.assertError(self.me(), 401, "session_expired")
+
+    def test_role_change_signs_out(self):
+        self.login("user1", "user-pass-1")
+        self.store.set_role("user1", "admin")
+        self.assertError(self.me(), 401, "session_expired")
+        self.login("user1", "user-pass-1")
+        self.assertEqual(self.client.get("/api/rag-config").status_code, 200)
+
+    def test_deleted_account_signs_out(self):
+        self.login("user1", "user-pass-1")
+        self.store.delete_user(self.user.id)
+        self.assertError(self.me(), 401, "session_expired")
+
+    def test_admin_signs_in_again_after_a_day(self):
+        self.login("admin1", "admin-pass-1")
+        self.clock.advance(DAY - 60)
+        self.assertEqual(self.me().status_code, 200)
+        self.clock.advance(61)
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/login?expired=1"))
+        self.assertError(self.me(), 401, "login_required")  # the expired cookie was removed
+
+    def test_user_stays_signed_in_for_30_days(self):
+        self.login("user1", "user-pass-1")
+        self.clock.advance(29 * DAY)
+        self.assertEqual(self.me().status_code, 200)
+        self.clock.advance(DAY + 1)
+        self.assertError(self.me(), 401, "session_expired")
+
+    def test_forged_cookie_is_ignored(self):
+        self.client.set_cookie("charm_session", "eyJ1aWQiOiJ4In0.forged.signature")
+        self.assertError(self.me(), 401, "login_required")
+
+
+class CrossSiteTests(AppTestCase):
+    def test_other_sites_cannot_send_changes(self):
+        self.login("admin1", "admin-pass-1")
+        response = self.client.post("/api/rag-config", json={"top_k": 3}, headers={"Origin": "https://evil.example"})
+        self.assertError(response, 403, "bad_origin")
+        response = self.client.post("/api/auth/logout", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertError(response, 403, "bad_origin")
+        self.assertEqual(self.me().status_code, 200)  # still signed in
+
+    def test_same_site_requests_work(self):
+        response = self.client.post("/api/auth/login", json={"username": "admin1", "password": "admin-pass-1"},
+                                    headers={"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(response.status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

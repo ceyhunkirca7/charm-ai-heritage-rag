@@ -1,0 +1,202 @@
+/* ═══════════════════════════════════════════════════════
+   CHaRM-AI — workspace.css
+   "Belgelerim / My Documents": a user's or guest's own documents (workspace.js).
+   Loaded after style.css and uses its colour variables.
+   ═══════════════════════════════════════════════════════ */
+
+#ws-modal {
+  background: var(--card-bg);
+  border-radius: var(--radius-lg);
+  width: min(580px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.18);
+  animation: slideUp 0.22s ease both;
+  overflow: hidden;
+}
+
+/* ── Explanation ────────────────────────────── */
+.ws-info {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: rgba(59, 130, 246, 0.1);
+  border-left: 4px solid #3b82f6;
+  border-radius: 4px;
+  padding: 12px;
+  margin-bottom: 15px;
+}
+.ws-info > i,
+.ws-info > svg { color: #3b82f6; width: 20px; height: 20px; flex-shrink: 0; margin-top: 2px; }
+.ws-info p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.ws-guest-note { display: block; margin-top: 6px; color: var(--text); font-weight: 600; }
+
+/* ── Drop zone (looks like the admin's) ─────── */
+#ws-drop-zone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius-md);
+  padding: 28px 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+#ws-drop-zone:hover,
+#ws-drop-zone.drag-over { background: #F8F8F8; border-color: #AAAAAA; }
+body.dark #ws-drop-zone:hover,
+body.dark #ws-drop-zone.drag-over { background: #2A2A2A; border-color: #666; }
+#ws-drop-zone:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+#ws-drop-zone > i,
+#ws-drop-zone > svg { width: 32px; height: 32px; color: var(--text-muted); }
+#ws-drop-zone p { font-size: 14px; font-weight: 500; color: var(--text); }
+#ws-drop-zone small { font-size: 12px; color: var(--text-muted); }
+
+/* ── Adding from a link ─────────────────────── */
+.ws-link-form { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.ws-link-label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.ws-link-row { display: flex; gap: 8px; }
+.ws-link-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  font-size: 13px;
+  background: transparent;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.2s;
+}
+.ws-link-input:focus { border-color: #AAAAAA; }
+.ws-link-input:disabled { opacity: 0.6; }
+.ws-link-row .settings-action-btn { padding: 8px 12px; height: auto; white-space: nowrap; }
+
+/* ── Upload progress and refused files ──────── */
+.ws-upload-progress { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.ws-upload-progress[hidden] { display: none; }
+.ws-upload-label { font-size: 13px; font-weight: 500; color: var(--text); }
+
+.ws-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: #1A1A1A;
+  border-radius: 6px;
+  transition: width 0.4s ease;
+}
+body.dark .ws-bar-fill { background: #F0F0F0; }
+/* A link download: its size is not known, so a bar slides back and forth */
+.ws-upload-progress.ws-indeterminate .ws-bar-fill { width: 35%; transition: none; animation: ws-slide 1.2s ease-in-out infinite; }
+@keyframes ws-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ws-upload-progress.ws-indeterminate .ws-bar-fill { animation: none; width: 100%; opacity: 0.5; }
+}
+.ws-bar-fill.ws-bar-warn { background: #D32F2F; }
+body.dark .ws-bar-fill.ws-bar-warn { background: #FF6B6B; }
+
+.ws-messages {
+  list-style: none;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #FFCDD2;
+  border-radius: var(--radius-sm);
+  background: #FFF5F5;
+  color: #B71C1C;
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  word-break: break-word;
+}
+.ws-messages[hidden] { display: none; }
+body.dark .ws-messages { background: #2A1414; border-color: #5C2B2B; color: #FF8A80; }
+
+/* ── Usage ──────────────────────────────────── */
+.ws-usage-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin: 12px 0 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+.settings-section-title + .ws-usage-row { margin-top: 0; }
+.ws-usage-value { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ws-usage-note { display: block; margin: 10px 0 4px; font-size: 11.5px; line-height: 1.5; color: var(--text-muted); }
+
+/* ── Document list ──────────────────────────── */
+.ws-list-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.ws-list-header .settings-section-title { margin-bottom: 0; }
+
+#ws-doc-list {
+  list-style: none;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  margin-bottom: 8px;
+}
+#ws-doc-list::-webkit-scrollbar { width: 4px; }
+#ws-doc-list::-webkit-scrollbar-thumb { background: #DDD; border-radius: 4px; }
+body.dark #ws-doc-list::-webkit-scrollbar-thumb { background: #444; }
+
+.ws-doc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ws-doc-main .doc-item-name { flex: none; color: var(--text); text-decoration: none; }
+.ws-doc-main a.doc-item-name:hover { text-decoration: underline; }
+.ws-doc-meta { font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-doc-failed .ws-doc-meta { color: #D32F2F; white-space: normal; }
+body.dark .ws-doc-failed .ws-doc-meta { color: #FF6B6B; }
+.ws-empty { justify-content: center; color: var(--text-muted); }
+
+.ws-status {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.ws-status-processing { color: #1565C0; border-color: #90CAF9; background: rgba(33, 150, 243, 0.08); }
+.ws-status-ready      { color: #2E7D32; border-color: #A5D6A7; background: rgba(76, 175, 80, 0.08); }
+.ws-status-failed     { color: #C62828; border-color: #EF9A9A; background: rgba(244, 67, 54, 0.08); }
+body.dark .ws-status-processing { color: #90CAF9; border-color: #1E4C7A; }
+body.dark .ws-status-ready      { color: #A5D6A7; border-color: #2E5A31; }
+body.dark .ws-status-failed     { color: #EF9A9A; border-color: #6B2B2B; }
+
+/* The delete button shows on hover (style.css); also for the keyboard and touch screens */
+#ws-doc-list .doc-delete-btn:focus-visible { opacity: 1; }
+@media (hover: none) {
+  #ws-doc-list .doc-delete-btn { opacity: 1; }
+}
+
+/* ── Start page: what to do first ───────────── */
+.ws-welcome {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 650px;
+  padding: 14px 18px;
+  border: 1px dashed var(--chip-border);
+  border-radius: 12px;
+  background: var(--card-bg);
+  color: var(--text);
+}
+.ws-welcome[hidden] { display: none; }
+.ws-welcome > i,
+.ws-welcome > svg { width: 26px; height: 26px; color: var(--text-muted); flex-shrink: 0; }
+.ws-welcome-text { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; }
+.ws-welcome-text strong { font-size: 14px; }
+.ws-welcome-text span { color: var(--text-muted); }
+
+@media (max-width: 560px) {
+  .ws-welcome { flex-direction: column; align-items: flex-start; }
+}

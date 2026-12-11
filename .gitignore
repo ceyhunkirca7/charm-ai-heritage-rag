@@ -12,6 +12,9 @@ missing_documents/
 # Environment variables (API keys MUST stay secret!)
 .env
 
+# Accounts (users.db) and the session signing key (.secret_key): never commit
+user_data/
+
 # Virtual environments and caches
 venv/
 env/

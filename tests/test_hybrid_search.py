@@ -1,20 +1,22 @@
 """
 Tests for the hybrid retrieval logic in src/rag_engine.py.
 
-The vector store, keyword index, reranker and Groq client are replaced with small fakes,
+The vector store, keyword index, reranker and LLM client are replaced with small fakes,
 so these tests need no models, database or network access.
 
 Run from the project root:
     python -m unittest discover -s tests -v
 """
 import os
+import re
 import sys
 import unittest
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-os.environ.setdefault("GROQ_API_KEY", "test-key")
+import llm_providers
 import rag_engine
+import workspaces
 
 
 def chunk(chunk_id):
@@ -26,8 +28,10 @@ class FakeStore:
     def __init__(self, keyword_cosines=None):
         self.keyword_cosines = keyword_cosines or {}
         self.cosine_requests = []
+        self.embedded_queries = []
 
     def embed_query(self, query):
+        self.embedded_queries.append(query)
         return [1.0, 0.0]
 
     def search_by_embedding(self, query_embedding, top_k=5):
@@ -51,6 +55,10 @@ class FakeKeywordIndex:
         self.db_path = db_path
         self.queries = []
 
+    def specific_terms(self, query):
+        """Treats 'goreme' as a site name and numbers as years."""
+        return [w for w in re.findall(r"\w+", query.lower()) if w == "goreme" or w.isdigit()]
+
     def search(self, query, k=20):
         self.queries.append(query)
         return [{"id": i, "text": f"text of {i}", "metadata": chunk(i)} for i in ["k1", "d2"][:k]]
@@ -66,25 +74,65 @@ class FakeReranker:
         return [self.scores[doc.replace("text of ", "")] for _, doc in pairs]
 
 
+class FakeStream:
+    """Like Groq's stream: a first chunk without content, the answer pieces, then a usage-only chunk."""
+    def __init__(self, pieces):
+        self.pieces = pieces
+        self.closed = False
+
+    def __iter__(self):
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None))])
+        for piece in self.pieces:
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=piece))])
+        yield SimpleNamespace(choices=[])
+
+    def close(self):
+        self.closed = True
+
+
 class FakeGroq:
-    def __init__(self):
+    """
+    Answers the follow-up rewrite call with rewrite_reply (an Exception is raised) and the answer
+    call with answer_pieces, streamed when stream=True.
+    """
+    def __init__(self, rewrite_reply="STANDALONE", answer_pieces=("ans", "wer")):
+        self.rewrite_reply = rewrite_reply
+        self.answer_pieces = list(answer_pieces)
         self.calls = []
+        self.streams = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def _create(self, **kwargs):
         self.calls.append(kwargs)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="answer"))])
+        if kwargs["messages"][0]["content"] == rag_engine.REWRITE_PROMPT:
+            if isinstance(self.rewrite_reply, Exception):
+                raise self.rewrite_reply
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.rewrite_reply))])
+        if kwargs.get("stream"):
+            stream = FakeStream(self.answer_pieces)
+            self.streams.append(stream)
+            return stream
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="".join(self.answer_pieces)))])
+
+    def answer_prompt(self):
+        return self.calls[-1]["messages"][1]["content"]
+
+    def rewrite_calls(self):
+        return [c for c in self.calls if c["messages"][0]["content"] == rag_engine.REWRITE_PROMPT]
 
 
-SAVED_SETTINGS = ["USE_HYBRID", "USE_RERANKER", "TOP_K", "INITIAL_TOP_K", "SCORE_THRESHOLD",
-                  "KEYWORD_INDEX_PATH", "_store_instance", "_keyword_index", "_groq_client",
+SAVED_SETTINGS = ["USE_HYBRID", "HYBRID_ONLY_WITH_NAMES_OR_YEARS", "USE_RERANKER", "USE_CONVERSATION_MEMORY", "TOP_K", "INITIAL_TOP_K", "SCORE_THRESHOLD",
+                  "KEYWORD_INDEX_PATH", "_store_instance", "_keyword_index", "_llm",
                   "_reranker_instance", "_keyword_index_warned"]
 
 
-class HybridSearchTests(unittest.TestCase):
+class RagEngineTestCase(unittest.TestCase):
+    """Installs the fakes and test settings in rag_engine; holds no tests itself."""
     def setUp(self):
         self.saved = {name: getattr(rag_engine, name) for name in SAVED_SETTINGS}
         rag_engine.USE_HYBRID = True
+        rag_engine.HYBRID_ONLY_WITH_NAMES_OR_YEARS = True
+        rag_engine.USE_CONVERSATION_MEMORY = True
         rag_engine.USE_RERANKER = False
         rag_engine.TOP_K = 3
         rag_engine.INITIAL_TOP_K = 3
@@ -95,7 +143,10 @@ class HybridSearchTests(unittest.TestCase):
         self.groq = FakeGroq()
         rag_engine._store_instance = self.store
         rag_engine._keyword_index = self.keyword_index
-        rag_engine._groq_client = self.groq
+        # Groq only, both models (the provider fallback itself is tested in test_llm_providers.py)
+        rag_engine._llm = llm_providers.LLMRouter(
+            {"groq": llm_providers.make_groq_provider(self.groq)},
+            [("groq", llm_providers.GPT_OSS_20B), ("groq", llm_providers.GPT_OSS_120B)])
 
     def tearDown(self):
         for name, value in self.saved.items():
@@ -106,6 +157,8 @@ class HybridSearchTests(unittest.TestCase):
         return [line.split(":")[1].strip().split(".pdf")[0]
                 for line in result["context"].splitlines() if line.startswith("[Source")]
 
+
+class HybridSearchTests(RagEngineTestCase):
     def test_rrf_puts_items_found_by_both_searches_first(self):
         fused = rag_engine._reciprocal_rank_fusion([["d1", "d2"], ["k1", "d2"]])
         self.assertEqual(fused, ["d2", "d1", "k1"])
@@ -121,6 +174,16 @@ class HybridSearchTests(unittest.TestCase):
         self.store.keyword_cosines = {"k1": 0.3}
         result = rag_engine.ask("Goreme 2015")
         self.assertEqual(self.context_ids(result), ["d2", "d1"])
+
+    def test_general_question_skips_keyword_search(self):
+        result = rag_engine.ask("climate change impacts on heritage")
+        self.assertEqual(self.keyword_index.queries, [])
+        self.assertEqual(self.context_ids(result), ["d1", "d2"])  # semantic results, unchanged order
+
+    def test_keyword_search_can_run_for_every_question(self):
+        rag_engine.HYBRID_ONLY_WITH_NAMES_OR_YEARS = False
+        rag_engine.ask("climate change impacts on heritage")
+        self.assertEqual(self.keyword_index.queries, ["climate change impacts on heritage"])
 
     def test_hybrid_off_uses_semantic_search_only(self):
         rag_engine.USE_HYBRID = False
@@ -150,8 +213,178 @@ class HybridSearchTests(unittest.TestCase):
         call = self.groq.calls[-1]
         self.assertEqual(call["model"], rag_engine.LLM_MODEL)
         if rag_engine.LLM_MODEL.startswith("openai/gpt-oss"):
-            self.assertEqual(call["reasoning_effort"], rag_engine.REASONING_EFFORT)
+            self.assertEqual(call["reasoning_effort"], llm_providers.REASONING_EFFORT)
             self.assertFalse(call["include_reasoning"])
+
+
+class FakeWorkspace:
+    """A user's own documents, as rag_engine sees them (workspaces.Workspace)."""
+    source_url = staticmethod(workspaces.Workspace.source_url)
+
+    def __init__(self, store, keyword_index):
+        self.store = store
+        self.index = keyword_index
+
+    def vector_store(self):
+        return self.store
+
+    def keyword_index(self):
+        return self.index
+
+
+class WorkspaceSearchTests(RagEngineTestCase):
+    """Questions of users and guests: only their own documents are searched."""
+
+    def setUp(self):
+        super().setUp()
+        self.ws_store = FakeStore(keyword_cosines={"k1": 0.7})
+        self.ws_index = FakeKeywordIndex("workspace-index")
+        self.workspace = FakeWorkspace(self.ws_store, self.ws_index)
+
+    def test_the_main_database_is_never_searched(self):
+        result = rag_engine.ask("climate change impacts", workspace=self.workspace)
+        self.assertEqual((self.store.embedded_queries, self.keyword_index.queries), ([], []))
+        self.assertEqual(self.ws_store.embedded_queries, ["climate change impacts"])
+        # In a workspace the keyword search runs for every question, not only for names and years
+        self.assertEqual(self.ws_index.queries, ["climate change impacts"])
+        self.assertEqual(self.context_ids(result), ["d2", "d1", "k1"])
+
+    def test_workspace_without_keyword_index(self):
+        result = rag_engine.ask("climate change impacts", workspace=FakeWorkspace(self.ws_store, None))
+        self.assertEqual(self.context_ids(result), ["d1", "d2"])
+
+    def test_no_relevant_passage_in_the_users_documents(self):
+        rag_engine.SCORE_THRESHOLD = 0.99
+        result = rag_engine.ask_stream("climate change impacts", workspace=self.workspace)
+        self.assertEqual(list(result["answer_stream"]), [rag_engine.NO_WORKSPACE_CONTEXT_ANSWER])
+        self.assertEqual(self.groq.calls, [])
+
+    def test_sources_link_to_the_uploaded_file(self):
+        results = [("text", {"source": "Rapor 2024.pdf", "page": "3", "doc_id": "0123456789abcdef"}, 0.9)]
+        _, _, structured = rag_engine.build_context(results, source_url=workspaces.Workspace.source_url)
+        self.assertEqual(structured, [{"name": "Rapor 2024.pdf", "page": "3",
+                                       "url": "/api/my-documents/0123456789abcdef/file#page=3"}])
+        _, _, structured = rag_engine.build_context(results)
+        self.assertEqual(structured[0]["url"], "/api/serve-doc/Rapor 2024.pdf#page=3")
+
+
+HISTORY = [{"question": "What are the threats to Goreme National Park?", "answer": "Erosion and tourism [Source 1, Page 4]."}]
+
+
+class ConversationMemoryTests(RagEngineTestCase):
+    """Follow-up rewriting."""
+
+    def test_no_history_means_no_rewrite_call(self):
+        rag_engine.ask("peki 2014?")
+        self.assertEqual(self.groq.rewrite_calls(), [])
+        self.assertEqual(self.store.embedded_queries, ["peki 2014?"])
+
+    def test_standalone_question_is_not_changed(self):
+        self.groq.rewrite_reply = "STANDALONE"
+        result = rag_engine.ask("What is the Burra Charter?", history=HISTORY)
+        self.assertEqual(len(self.groq.rewrite_calls()), 1)
+        self.assertIsNone(result["rewritten_query"])
+        self.assertEqual(self.store.embedded_queries, ["What is the Burra Charter?"])  # single search
+        self.assertTrue(self.groq.answer_prompt().endswith("Question: What is the Burra Charter?"))
+
+    def test_follow_up_is_rewritten_and_both_wordings_are_searched(self):
+        self.groq.rewrite_reply = "REWRITE: What does the 2014 report say about threats to Goreme?"
+        result = rag_engine.ask("what about 2014?", history=HISTORY)
+        rewritten = "What does the 2014 report say about threats to Goreme?"
+        self.assertEqual(result["rewritten_query"], rewritten)
+        self.assertEqual(self.store.embedded_queries, [rewritten, "what about 2014?"])
+        self.assertEqual(self.keyword_index.queries, [rewritten, "what about 2014?"])
+        # The answer model gets the standalone question, so it needs no history
+        self.assertTrue(self.groq.answer_prompt().endswith("Question: " + rewritten))
+        self.assertIn("Erosion and tourism", self.groq.rewrite_calls()[0]["messages"][1]["content"])
+
+    def test_keyword_search_uses_the_name_brought_back_by_the_rewrite(self):
+        self.groq.rewrite_reply = "REWRITE: What is the management plan for Goreme?"
+        rag_engine.ask("and the management plan?", history=HISTORY)
+        # The rewritten question names the site; the original wording has no name or year
+        self.assertEqual(self.keyword_index.queries, ["What is the management plan for Goreme?"])
+
+    def test_bad_rewrites_fall_back_to_the_original_question(self):
+        for reply in ["Sure! Here is the question: ...",          # not the strict format
+                      "REWRITE: ",                                 # empty
+                      "REWRITE: line one\nline two",              # multi-line
+                      "REWRITE: " + "very long answer " * 30,     # an answer, not a question
+                      "REWRITE: what about the 2014?",            # only filler words added
+                      "REWRITE: what about 2014?"]:                # unchanged
+            with self.subTest(reply=reply[:30]):
+                self.groq.rewrite_reply = reply
+                self.store.embedded_queries.clear()
+                result = rag_engine.ask("what about 2014?", history=HISTORY)
+                self.assertIsNone(result["rewritten_query"])
+                self.assertEqual(self.store.embedded_queries, ["what about 2014?"])
+
+    def test_rewrite_error_does_not_break_the_chat(self):
+        self.groq.rewrite_reply = RuntimeError("rate limit")
+        result = rag_engine.ask("what about 2014?", history=HISTORY)
+        self.assertEqual(result["answer"], "answer")
+        self.assertIsNone(result["rewritten_query"])
+
+    def test_memory_can_be_switched_off(self):
+        rag_engine.USE_CONVERSATION_MEMORY = False
+        rag_engine.ask("what about 2014?", history=HISTORY)
+        self.assertEqual(self.groq.rewrite_calls(), [])
+
+    def test_history_is_validated_and_shortened(self):
+        history = ["bad", {"answer": "no question"}] + [
+            {"question": f"q{i}", "answer": "x" * 1000} for i in range(5)]
+        turns = rag_engine._clean_history(history)
+        self.assertEqual([t["question"] for t in turns], ["q2", "q3", "q4"])  # last 3 turns
+        self.assertEqual(len(turns[0]["answer"]), rag_engine.MEMORY_ANSWER_CHARS + 3)
+        self.assertEqual(rag_engine._clean_history("not a list"), [])
+        self.assertEqual(rag_engine._clean_history(None), [])
+
+    def test_weighted_rrf_prefers_the_main_query(self):
+        fused = rag_engine._reciprocal_rank_fusion([["a"], ["b"]], weights=[1.0, 0.5])
+        self.assertEqual(fused, ["a", "b"])
+
+
+class StreamingTests(RagEngineTestCase):
+    """Streamed answers (ask_stream) and the complete-answer wrapper (ask)."""
+
+    def test_answer_is_streamed_piece_by_piece(self):
+        result = rag_engine.ask_stream("Goreme 2015")
+        self.assertNotIn("answer", result)
+        self.assertEqual(self.context_ids(result), ["d2", "d1", "k1"])  # retrieval is already done
+        # Chunks without content (first chunk, usage-only last chunk) are skipped
+        self.assertEqual(list(result["answer_stream"]), ["ans", "wer"])
+        self.assertTrue(self.groq.calls[-1]["stream"])
+        self.assertTrue(self.groq.streams[-1].closed)
+
+    def test_llm_request_starts_when_the_stream_is_read(self):
+        result = rag_engine.ask_stream("Goreme 2015")
+        self.assertEqual(self.groq.calls, [])
+        next(result["answer_stream"])
+        self.assertEqual(len(self.groq.calls), 1)
+
+    def test_ask_returns_the_joined_answer(self):
+        result = rag_engine.ask("Goreme 2015")
+        self.assertEqual(result["answer"], "answer")
+        self.assertNotIn("answer_stream", result)
+        self.assertEqual(set(result), {"answer", "sources", "structured_sources", "context", "rewritten_query"})
+
+    def test_no_relevant_documents_skips_the_llm(self):
+        rag_engine.SCORE_THRESHOLD = 0.99  # nothing passes
+        result = rag_engine.ask_stream("Goreme 2015")
+        self.assertEqual(list(result["answer_stream"]), [rag_engine.NO_CONTEXT_ANSWER])
+        self.assertEqual((result["sources"], result["structured_sources"], result["context"]), ([], [], ""))
+        self.assertEqual(self.groq.calls, [])
+
+    def test_empty_answer_raises(self):
+        self.groq.answer_pieces = []
+        with self.assertRaises(RuntimeError):
+            rag_engine.ask("Goreme 2015")
+
+    def test_stream_is_closed_when_reading_stops_early(self):
+        self.groq.answer_pieces = ["a", "b", "c"]
+        stream = rag_engine.ask_stream("Goreme 2015")["answer_stream"]
+        self.assertEqual(next(stream), "a")
+        stream.close()  # e.g. the user closed the page
+        self.assertTrue(self.groq.streams[-1].closed)
 
 
 if __name__ == "__main__":

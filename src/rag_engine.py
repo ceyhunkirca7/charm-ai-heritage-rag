@@ -15,7 +15,8 @@ if __name__ == "__main__":
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vector_store import VectorStore
-from keyword_index import KeywordIndex, DEFAULT_INDEX_PATH
+from keyword_index import KeywordIndex, DEFAULT_INDEX_PATH, extract_terms
+import llm_providers
 
 load_dotenv()
 
@@ -35,13 +36,25 @@ RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
 USE_HYBRID         = True
 KEYWORD_INDEX_PATH = DEFAULT_INDEX_PATH
 RRF_K              = 60  # Reciprocal Rank Fusion constant (60 is the standard value from the original paper)
+# Run the keyword search only for questions that contain a year or a site/document name.
+# General questions ("climate change impacts on heritage") then use semantic search alone.
+HYBRID_ONLY_WITH_NAMES_OR_YEARS = True
 
-# LLM models served by Groq that the UI may request (the Llama/Qwen models were shut down by Groq in 2026).
+# Conversation memory: a follow-up that cannot be understood on its own ("what about 2014?") is
+# rewritten into a standalone question before searching. Standalone questions are never changed.
+USE_CONVERSATION_MEMORY = True
+MEMORY_TURNS            = 3     # previous question/answer pairs the rewriter sees
+MEMORY_QUESTION_CHARS   = 500   # previous questions/answers are shortened to keep the extra call small
+MEMORY_ANSWER_CHARS     = 600
+MAX_REWRITE_GROWTH      = 200   # a rewrite much longer than the question is rejected (likely an answer)
+ORIGINAL_QUERY_WEIGHT   = 0.5   # RRF weight of the original wording when a rewritten question is searched
+REWRITE_MODEL           = os.getenv("REWRITE_MODEL", "openai/gpt-oss-20b")
+
+# LLM models the UI may request. They are served by Cloudflare Workers AI and Groq, tried in the
+# order of the fallback chain in llm_providers.py (the selected model is tried first).
 # The default can be overridden in .env with LLM_MODEL=...
-AVAILABLE_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
-LLM_MODEL        = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
-# gpt-oss models are reasoning models: "low" keeps latency down (alternatives: "medium", "high")
-REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "low")
+AVAILABLE_MODELS = [llm_providers.GPT_OSS_20B, llm_providers.GPT_OSS_120B]
+LLM_MODEL        = os.getenv("LLM_MODEL", llm_providers.GPT_OSS_20B)
 TEMPERATURE     = 0.0
 
 # With the reranker on, a logit threshold is used (e.g. -2.0); with it off, a cosine threshold (e.g. 0.60).
@@ -59,6 +72,26 @@ Follow these steps:
 6. Cite sources inline using the EXACT Source ID and Page numbers provided in the context headers (e.g. [Source 1, Page 55], [Source 3, Page 11]). DO NOT create your own numbering system.
 7. Do NOT include a 'Sources:' section at the end of your response. The interface displays sources automatically.
 8. If the question asks for a specific number (e.g., "three most common"), limit your output to exactly that number of items.
+"""
+
+
+REWRITE_PROMPT = """You prepare questions for a document search engine. Decide whether the user's latest question can be understood WITHOUT the earlier conversation.
+
+Reply in exactly one of these two forms and nothing else:
+STANDALONE
+REWRITE: <question>
+
+Rules:
+1. The default is STANDALONE. Reply STANDALONE whenever the latest question names its own subject, even if it is short or changes the topic ("Petra'nın durumu ne?", "What is the Burra Charter?").
+2. Use REWRITE only if the question cannot be understood alone because it:
+   - refers back to something earlier ("it", "there", "this site", "they", "o", "orası", "bu alan"), or
+   - leaves out its subject or what is being asked ("what about 2014?", "peki tehditler?", "and the management plan?", "what about Petra?").
+3. When rewriting: add the missing subject, site, year or document taken from the conversation. Write in the SAME language as the latest question (English stays English, Turkish stays Turkish), keeping its wording and intent. Do not answer, do not add details or extra questions.
+
+Examples (earlier topic: visitor numbers at the Rock Garden of Example Valley):
+"what about in 2010?" -> REWRITE: What were the visitor numbers at the Rock Garden of Example Valley in 2010?
+"peki yönetim planı?" -> REWRITE: Rock Garden of Example Valley yönetim planı hakkında ne biliniyor?
+"What is the Venice Charter?" -> STANDALONE
 """
 
 
@@ -110,14 +143,20 @@ def _filter_by_year(results, year_range):
     return filtered
 
 
-def build_context(reranked_results: list) -> tuple[str, list[str], list[dict]]:
-    """Builds the LLM context from the (doc, meta, score) list returned by the reranker."""
+def main_source_url(source, page, metadata) -> str:
+    """Link to a page of a main-database document (opened from the answer's sources)."""
+    return f"/api/serve-doc/{source}#page={page}"
+
+
+def build_context(reranked_results: list, source_url=main_source_url) -> tuple[str, list[str], list[dict]]:
+    """Builds the LLM context from the (doc, meta, score) list returned by the reranker.
+    source_url(source, page, metadata) makes the links of the sources shown under the answer."""
     if not reranked_results:
         return "", [], []
 
     context_parts = []
     sources = []
-    seen_sources = {}  # (source, page) -> True
+    seen_sources = {}  # (source, page) -> metadata of its first chunk
 
     for i, (doc, meta, score) in enumerate(reranked_results):
         source = meta.get("source", "Unknown")
@@ -134,36 +173,38 @@ def build_context(reranked_results: list) -> tuple[str, list[str], list[dict]]:
 
         key = (source, page)
         if key not in seen_sources:
-            seen_sources[key] = True
+            seen_sources[key] = meta
             sources.append(f"{source} (Page {page})")
 
     structured_sources = []
-    for (source, page) in seen_sources.keys():
+    for (source, page), meta in seen_sources.items():
         structured_sources.append({
             "name": source,
             "page": page,
-            "url": f"/api/serve-doc/{source}#page={page}"
+            "url": source_url(source, page, meta)
         })
 
     return "\n\n---\n\n".join(context_parts), sources, structured_sources
 
 
-def _reciprocal_rank_fusion(rankings: list, k: int = RRF_K) -> list:
+def _reciprocal_rank_fusion(rankings: list, k: int = RRF_K, weights: list = None) -> list:
     """
-    Merges several ranked ID lists into one. Each item scores sum(1 / (k + rank)) over the
-    lists it appears in, so items ranked well by both searches come first. Only ranks are
+    Merges several ranked ID lists into one. Each item scores sum(weight / (k + rank)) over the
+    lists it appears in, so items ranked well by several searches come first. Only ranks are
     used, so the very different score scales of BM25 and cosine similarity don't matter.
     """
+    if weights is None:
+        weights = [1.0] * len(rankings)
     scores = {}
-    for ranking in rankings:
+    for ranking, weight in zip(rankings, weights):
         for rank, item_id in enumerate(ranking, start=1):
-            scores[item_id] = scores.get(item_id, 0.0) + 1.0 / (k + rank)
+            scores[item_id] = scores.get(item_id, 0.0) + weight / (k + rank)
     return sorted(scores, key=scores.get, reverse=True)
 
 
 _store_instance   = None
 _reranker_instance = None
-_groq_client      = None
+_llm              = None  # llm_providers.LLMRouter, created on the first question
 _keyword_index    = None
 _keyword_index_warned = False
 
@@ -183,14 +224,176 @@ def _get_keyword_index():
     return _keyword_index
 
 
-def ask(query: str, top_k: int = None, initial_k: int = None, model: str = None) -> dict:
+def _get_llm():
+    """The LLM router (provider fallback chain), created from .env on first use."""
+    global _llm
+    if _llm is None:
+        _llm = llm_providers.router_from_env()
+    return _llm
+
+
+def _clean_history(history) -> list:
+    """Validates the chat history sent by the browser and keeps the last MEMORY_TURNS turns, shortened."""
+    if not isinstance(history, list):
+        return []
+    turns = []
+    for turn in history[-MEMORY_TURNS:]:
+        if not isinstance(turn, dict):
+            continue
+        question = str(turn.get("question") or "").strip()[:MEMORY_QUESTION_CHARS]
+        answer = str(turn.get("answer") or "").strip()
+        if not question:
+            continue
+        if len(answer) > MEMORY_ANSWER_CHARS:
+            answer = answer[:MEMORY_ANSWER_CHARS] + "..."
+        turns.append({"question": question, "answer": answer})
+    return turns
+
+
+def _rewrite_follow_up(query: str, history, llm) -> str:
     """
-    Full RAG pipeline:
+    Returns a standalone version of a follow-up question that cannot be understood without the
+    earlier conversation ("what about 2014?" -> "What does the 2014 report on Göreme say?").
+    Returns None, so the original question is used unchanged, when the question is already
+    standalone, there is no history, or anything about the rewrite looks wrong.
+    """
+    turns = _clean_history(history)
+    if not USE_CONVERSATION_MEMORY or not turns:
+        return None
+
+    conversation = "\n\n".join(f"User: {t['question']}\nAssistant: {t['answer']}" for t in turns)
+    try:
+        reply = llm.complete(
+            [
+                {"role": "system", "content": REWRITE_PROMPT},
+                {"role": "user", "content": f"Conversation:\n{conversation}\n\nLatest question: {query}"},
+            ],
+            model=REWRITE_MODEL,
+            temperature=0.0,
+            purpose="follow-up rewrite",
+        )
+    except Exception as e:
+        print(f"[memory] Rewrite failed, using the original question: {e}")
+        return None
+
+    # Strict format: anything other than "REWRITE: <question>" keeps the original question
+    if not reply.upper().startswith("REWRITE:"):
+        print("[memory] standalone question, not rewritten")
+        return None
+    rewritten = reply[len("REWRITE:"):].strip().strip('"').strip()
+    if (not rewritten or "\n" in rewritten
+            or rewritten.casefold() == query.casefold()
+            or len(rewritten) > len(query) + MAX_REWRITE_GROWTH):  # looks like an answer, not a question
+        print(f"[memory] Rejected rewrite {reply[:120]!r}, using the original question")
+        return None
+    # A useful rewrite brings back something from the conversation (a site name, topic, year...).
+    # One that only adds filler words ("the", "please") would not change the search results.
+    if not set(extract_terms(rewritten)) - set(extract_terms(query)):
+        print(f"[memory] Rewrite {rewritten!r} adds no new search terms, using the original question")
+        return None
+    print(f"[memory] {query!r} -> {rewritten!r}")
+    return rewritten
+
+
+def get_main_store():
+    """The main document database (opened on first use)."""
+    global _store_instance
+    if _store_instance is None:
+        _store_instance = VectorStore(db_path=DB_PATH, collection_name=COLLECTION_NAME)
+    return _store_instance
+
+
+def _retrieve(queries: list, search_k: int, weights: list, store, keyword_index, names_or_years_only: bool):
+    """
+    Candidate retrieval for one or more phrasings of the question (the first one is the main one).
+    Each phrasing is searched semantically in store, and in keyword_index when one is given; all
+    rankings are fused with weighted RRF. With names_or_years_only the keyword search runs only for
+    phrasings that contain a year or a site/document name. Returns (ranking, candidates,
+    main_query_embedding) where candidates maps chunk id -> [document, metadata, cosine (None until known)].
+    """
+    candidates = {}
+    rankings, ranking_weights = [], []
+    main_embedding = None
+
+    for position, (text, weight) in enumerate(zip(queries, weights)):
+        # Semantic search (the main query's embedding is reused later for keyword-only hits)
+        try:
+            embedding = store.embed_query(text)
+        except Exception as e:
+            print(f"Error while embedding the query: {e}")
+            embedding = None
+        if position == 0:
+            main_embedding = embedding
+
+        semantic_ranking = []
+        if embedding is not None:
+            results = store.search_by_embedding(embedding, top_k=search_k) or {}
+            for chunk_id, doc, meta, dist in zip(results.get("ids", [[]])[0], results.get("documents", [[]])[0],
+                                                 results.get("metadatas", [[]])[0], results.get("distances", [[]])[0]):
+                cosine = round(1 - (dist / 2), 3)  # dist -> cosine (embeddings are normalized)
+                if chunk_id in candidates and candidates[chunk_id][2] is not None:
+                    cosine = max(cosine, candidates[chunk_id][2])  # relevant to at least one phrasing
+                candidates[chunk_id] = [doc, meta, cosine]
+                semantic_ranking.append(chunk_id)
+        rankings.append(semantic_ranking)
+        ranking_weights.append(weight)
+
+        # Keyword search (BM25), only when the question names a site/document or a year:
+        # for general questions exact word matches add noise rather than precision.
+        if keyword_index is not None:
+            specific = keyword_index.specific_terms(text) if names_or_years_only else ["(always on)"]
+            if not specific:
+                print("[hybrid] no names or years in the question, keyword search skipped")
+                continue
+            keyword_ranking = []
+            for hit in keyword_index.search(text, k=search_k):
+                candidates.setdefault(hit["id"], [hit["text"], hit["metadata"], None])
+                keyword_ranking.append(hit["id"])
+            rankings.append(keyword_ranking)
+            ranking_weights.append(weight)
+            print(f"[hybrid] names/years {specific}: semantic={len(semantic_ranking)} "
+                  f"keyword={len(keyword_ranking)} overlap={len(set(semantic_ranking) & set(keyword_ranking))}")
+
+    if len(rankings) == 1:
+        ranking = rankings[0]  # semantic search only, same order as before
+    else:
+        ranking = _reciprocal_rank_fusion(rankings, k=RRF_K, weights=ranking_weights)[:search_k]
+    return ranking, candidates, main_embedding
+
+
+NO_CONTEXT_ANSWER = "No relevant documents were found in the database for your query."
+NO_WORKSPACE_CONTEXT_ANSWER = "No relevant passages were found in your documents for this question."
+
+
+def ask(query: str, top_k: int = None, initial_k: int = None, model: str = None, history: list = None,
+        workspace=None) -> dict:
+    """
+    Runs the full pipeline (see ask_stream) and returns the complete answer at once:
+    {"answer", "sources", "structured_sources", "context", "rewritten_query"}
+    Used by the evaluation scripts and anywhere the answer is not shown while it is written.
+    """
+    result = ask_stream(query, top_k=top_k, initial_k=initial_k, model=model, history=history, workspace=workspace)
+    result["answer"] = "".join(result.pop("answer_stream"))
+    return result
+
+
+def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str = None, history: list = None,
+               workspace=None) -> dict:
+    """
+    Full RAG pipeline with a streamed answer:
+    0. Follow-up rewriting (only for questions that cannot be understood without the history)
     1. Candidate retrieval: semantic search (+ keyword search fused with RRF when USE_HYBRID is on)
     2. Reranking (high precision, when USE_RERANKER is on)
     3. Context building
-    4. LLM call
-    5. Return answer + sources
+    4. LLM call, streamed (Cloudflare / Groq fallback chain, see llm_providers.py)
+
+    Steps 0-3 run before this function returns. The answer is returned as "answer_stream", an
+    iterator that yields text pieces as the LLM writes them (the LLM request starts on first read):
+    {"answer_stream", "sources", "structured_sources", "context", "rewritten_query"}
+
+    history: previous turns of the chat, oldest first: [{"question": ..., "answer": ...}, ...]
+    workspace: search a user's or guest's own documents instead of the main database
+               (a workspaces.Workspace: vector_store(), keyword_index(), source_url())
     """
     # Read the module-level values on every call (so changes from the UI apply immediately)
     if top_k is None:
@@ -201,53 +404,39 @@ def ask(query: str, top_k: int = None, initial_k: int = None, model: str = None)
     if model is None or (model not in AVAILABLE_MODELS and model != LLM_MODEL):
         model = LLM_MODEL
 
-    global _store_instance
     global _reranker_instance
-    from groq import Groq
 
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        raise ValueError("GROQ_API_KEY not found. Please check your .env file.")
+    # LLM providers (Cloudflare / Groq fallback chain); fails early if none is configured in .env
+    llm = _get_llm()
 
-    # 1. Candidate retrieval
-    if _store_instance is None:
-        _store_instance = VectorStore(db_path=DB_PATH, collection_name=COLLECTION_NAME)
+    # 0. Conversation memory: a follow-up such as "what about 2014?" becomes a standalone question.
+    # Only then is the original wording searched too, at a lower weight, as a safety net in case
+    # the rewrite drifted from what the user meant.
+    rewritten = _rewrite_follow_up(query, history, llm)
+    search_query = rewritten or query
+    if rewritten:
+        queries, weights = [rewritten, query], [1.0, ORIGINAL_QUERY_WEIGHT]
+    else:
+        queries, weights = [query], [1.0]
+
+    # 1. Candidate retrieval, in the main database or in the user's own documents
+    if workspace is None:
+        store = get_main_store()
+        keyword_index = _get_keyword_index() if USE_HYBRID else None
+        names_or_years_only = HYBRID_ONLY_WITH_NAMES_OR_YEARS
+        source_url, no_context_answer = main_source_url, NO_CONTEXT_ANSWER
+    else:
+        store = workspace.vector_store()
+        keyword_index = workspace.keyword_index() if USE_HYBRID else None
+        # A personal collection is small and its file names say nothing about the content, so the
+        # keyword search always runs; chunks it adds still have to pass the score threshold.
+        names_or_years_only = False
+        source_url, no_context_answer = workspace.source_url, NO_WORKSPACE_CONTEXT_ANSWER
 
     # Without the reranker fetch TOP_K directly; with it, fetch the larger INITIAL_TOP_K candidate set.
     search_k = initial_k if USE_RERANKER else top_k
-
-    # 1a. Semantic search (the query embedding is reused below for keyword-only hits)
-    try:
-        query_embedding = _store_instance.embed_query(query)
-    except Exception as e:
-        print(f"Error while embedding the query: {e}")
-        query_embedding = None
-    results = _store_instance.search_by_embedding(query_embedding, top_k=search_k) if query_embedding is not None else {}
-
-    ids       = results.get("ids", [[]])[0]
-    docs      = results.get("documents", [[]])[0]
-    metas     = results.get("metadatas", [[]])[0]
-    distances = results.get("distances", [[]])[0]
-
-    # chunk id -> [document, metadata, cosine similarity (None until known)]
-    candidates = {}
-    semantic_ranking = []
-    for chunk_id, doc, meta, dist in zip(ids, docs, metas, distances):
-        candidates[chunk_id] = [doc, meta, round(1 - (dist / 2), 3)]  # dist -> cosine (embeddings are normalized)
-        semantic_ranking.append(chunk_id)
-    ranking = semantic_ranking
-
-    # 1b. Keyword search (BM25), fused with the semantic results
-    if USE_HYBRID:
-        keyword_index = _get_keyword_index()
-        if keyword_index is not None:
-            keyword_ranking = []
-            for hit in keyword_index.search(query, k=search_k):
-                candidates.setdefault(hit["id"], [hit["text"], hit["metadata"], None])
-                keyword_ranking.append(hit["id"])
-            ranking = _reciprocal_rank_fusion([semantic_ranking, keyword_ranking], k=RRF_K)[:search_k]
-            print(f"[hybrid] semantic={len(semantic_ranking)} keyword={len(keyword_ranking)} "
-                  f"overlap={len(set(semantic_ranking) & set(keyword_ranking))} fused={len(ranking)}")
+    ranking, candidates, query_embedding = _retrieve(queries, search_k, weights, store, keyword_index,
+                                                     names_or_years_only)
 
     reranked_results = []
     if ranking:
@@ -257,7 +446,7 @@ def ask(query: str, top_k: int = None, initial_k: int = None, model: str = None)
                 from sentence_transformers import CrossEncoder
                 _reranker_instance = CrossEncoder(RERANKER_MODEL)
 
-            cross_inp = [[query, candidates[chunk_id][0]] for chunk_id in ranking]
+            cross_inp = [[search_query, candidates[chunk_id][0]] for chunk_id in ranking]
             scores = _reranker_instance.predict(cross_inp)
 
             # Combine into (doc, meta, score) tuples and sort by score, highest first
@@ -273,64 +462,45 @@ def ask(query: str, top_k: int = None, initial_k: int = None, model: str = None)
             selected = ranking[:top_k]
             missing = [chunk_id for chunk_id in selected if candidates[chunk_id][2] is None]
             if missing:
-                similarities = (_store_instance.cosine_similarities(query_embedding, missing)
+                missing_chunks = {chunk_id: candidates[chunk_id][0] for chunk_id in missing}
+                similarities = (store.cosine_similarities(query_embedding, missing_chunks)
                                 if query_embedding is not None else {})
                 for chunk_id in missing:
                     candidates[chunk_id][2] = similarities.get(chunk_id, 0.0)
             reranked_results = [tuple(candidates[chunk_id]) for chunk_id in selected]
 
     # 2.5. Temporal filtering — year-based Python filter
-    year_range = _extract_year_range(query)
+    year_range = _extract_year_range(search_query)
     if year_range:
         filtered = _filter_by_year(reranked_results, year_range)
         if filtered:  # Apply only if something survives the filter; otherwise keep the original list
             reranked_results = filtered
 
     # 3. Context + sources
-    context, sources, structured_sources = build_context(reranked_results)
+    context, sources, structured_sources = build_context(reranked_results, source_url)
 
     if not context:
-        return {
-            "answer": "No relevant documents were found in the database for your query.",
-            "sources": [],
-            "structured_sources": [],
-            "context": ""
-        }
-
-    # 4. Build the prompt
-    user_message = f"""Context Documents:
+        # Nothing relevant was found, so no LLM call is needed
+        answer_stream = iter([no_context_answer])
+    else:
+        # 4. Build the prompt (the standalone question, so the answer model needs no history)
+        user_message = f"""Context Documents:
 {context}
 
-Question: {query}"""
+Question: {search_query}"""
 
-    # 5. Groq LLM call (singleton, so a new connection is not created for every query)
-    global _groq_client
-    if _groq_client is None:
-        _groq_client = Groq(api_key=api_key)
-    client = _groq_client
-
-    # Reasoning settings only apply to reasoning models (gpt-oss); the reasoning text itself is not needed
-    reasoning_kwargs = {}
-    if model.startswith("openai/gpt-oss"):
-        reasoning_kwargs = {"reasoning_effort": REASONING_EFFORT, "include_reasoning": False}
-
-    response = client.chat.completions.create(
-        model=model,
-        temperature=TEMPERATURE,
-        messages=[
+        # 5. LLM call, streamed; the first provider in the fallback chain that can answer is used
+        answer_stream = llm.stream([
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user",   "content": user_message},
-        ],
-        **reasoning_kwargs
-    )
-
-    answer = response.choices[0].message.content
+        ], model=model, temperature=TEMPERATURE)
 
     return {
-        "answer":             answer,
+        "answer_stream":      answer_stream,
         "sources":            sources,
         "structured_sources": structured_sources,
-        "context":            context
+        "context":            context,
+        "rewritten_query":    rewritten,
     }
 
 
@@ -348,11 +518,12 @@ if __name__ == "__main__":
 
         print("\nSearching...")
         try:
-            result = ask(query)
+            result = ask_stream(query)
             print("\n" + "─" * 60)
             print("ANSWER:")
-            print(result["answer"])
-            print("\nSOURCES:")
+            for piece in result["answer_stream"]:
+                print(piece, end="", flush=True)
+            print("\n\nSOURCES:")
             for src in result["sources"]:
                 print(f"  • {src}")
             print("─" * 60)

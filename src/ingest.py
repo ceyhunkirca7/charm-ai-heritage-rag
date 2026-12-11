@@ -18,6 +18,7 @@ CHUNK_SIZE      = 1000
 CHUNK_OVERLAP   = 150
 BATCH_SIZE      = 50
 LOG_FILE        = "processed_files.log"
+MAX_CONSECUTIVE_ERRORS = 3  # stop after this many files fail to be stored in a row
 # ───────────────────────────────────────────────────────────
 
 
@@ -65,6 +66,8 @@ def ingest():
 
     total_chunks = 0
     failed = []
+    consecutive_errors = 0
+    processed_count = 0
 
     for idx, file_path in enumerate(new_docs, 1):
         print(f"\n[{idx}/{len(new_docs)}] {os.path.basename(file_path)}")
@@ -77,16 +80,29 @@ def ingest():
 
         chunks = processor.split_documents(pages)
 
-        for batch_start in range(0, len(chunks), BATCH_SIZE):
-            batch = chunks[batch_start : batch_start + BATCH_SIZE]
-            store.add_chunks(batch)
-            print(f"  -> Batch [{batch_start+1}-{min(batch_start+BATCH_SIZE, len(chunks))}] added")
+        try:
+            for batch_start in range(0, len(chunks), BATCH_SIZE):
+                batch = chunks[batch_start : batch_start + BATCH_SIZE]
+                store.add_chunks(batch, first_index=batch_start)  # IDs count across the whole file
+                print(f"  -> Batch [{batch_start+1}-{min(batch_start+BATCH_SIZE, len(chunks))}] added")
+        except Exception as e:
+            # Not marked as done, so the next run retries this file (its chunk IDs are upserted)
+            print(f"  ERROR: {e}")
+            failed.append(file_path)
+            consecutive_errors += 1
+            if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                # Usually a systemic problem (e.g. out of memory): stop instead of failing every file
+                print(f"\n{consecutive_errors} files failed in a row, stopping. Fix the error above and run again.")
+                break
+            continue
 
+        consecutive_errors = 0
+        processed_count += 1
         total_chunks += len(chunks)
         mark_done(file_path)
 
     print("\n" + "=" * 60)
-    print(f"  Processed : {len(new_docs) - len(failed)}")
+    print(f"  Processed : {processed_count}/{len(new_docs)}")
     print(f"  Chunks    : {total_chunks}")
     print(f"  Failed    : {len(failed)}")
     if failed:

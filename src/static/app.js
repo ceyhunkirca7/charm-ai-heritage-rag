@@ -60,6 +60,24 @@ const i18n = {
     paste_url_placeholder: "PDF Linki Yapıştır (Örn: https://whc.unesco.org/...)",
     upload_url_btn: "Linkten Yükle",
     upload_warning: "Bu işlem normal bir dosya yüklemesi değildir. Dosyalar yapay zeka için yüzlerce parçaya (chunk) bölünür ve matematiksel vektörleri hesaplanır. Dosya boyutuna göre uzun sürebilir.",
+    logout: "Çıkış Yap",
+    // Belgelerim (kullanıcı ve misafirin kendi belgeleri)
+    my_documents: "Belgelerim",
+    note_ws: "Bu yapay zeka yalnızca sizin yüklediğiniz belgelerden cevap verir. Belgelerinizi soldaki «Belgelerim» menüsünden yönetebilirsiniz.",
+    ws_upload_title: "Belge Yükle",
+    ws_info: "Sorularınız yalnızca burada yüklediğiniz belgelerden cevaplanır. Yüklenen dosyalar parçalara bölünüp işlenir; büyük dosyalar birkaç dakika sürebilir.",
+    ws_guest_note: "Misafir oturumu kapandığında (çıkış yaptığınızda ya da 24 saat dolduğunda) belgeleriniz de kalıcı olarak silinir.",
+    ws_drag_drop: "PDF veya DOCX dosyalarını sürükleyip bırakın ya da seçin",
+    ws_link_label: "Ya da bir linkten ekleyin",
+    ws_link_placeholder: "PDF veya DOCX linki (https://...)",
+    ws_link_btn: "Ekle",
+    ws_usage_title: "Kullanım",
+    ws_storage: "Depolama",
+    ws_processing_limit: "İşleme (parça)",
+    ws_chunks_note: "Belgeler işlenirken parçalara bölünür; aynı boyuttaki iki dosya çok farklı sayıda parça verebilir. Hangi sınıra önce ulaşılırsa o geçerlidir.",
+    ws_docs_title: "Belgeleriniz",
+    ws_welcome_title: "Kendi belgelerinizle başlayın",
+    ws_welcome_btn: "Belge Yükle",
     dynamic: {
       voice_not_supported: "Tarayıcınız sesli girişi desteklemiyor (Chrome/Edge kullanın)",
       upload_failed: "Yükleme başarısız",
@@ -98,7 +116,63 @@ const i18n = {
       time_hr: "sa",
       time_day: "g",
       sources_used: "Kullanılan Kaynaklar",
-      sources_additional: "Getirilen Ek Bağlam"
+      sources_additional: "Getirilen Ek Bağlam",
+      role_admin: "Yönetici",
+      role_user: "Kullanıcı",
+      role_guest: "Misafir",
+      guest_expires_in: "{time} sonra silinecek",
+      hours_minutes: "{h} sa {m} dk",
+      minutes_only: "{m} dk",
+      logout_guest_title: "Misafir oturumunu kapat",
+      logout_guest_confirm: "Çıkış yaptığınızda bu misafir oturumu ve sohbetleri kalıcı olarak silinir; aynı oturuma geri dönemezsiniz.",
+      logout_btn: "Çıkış Yap",
+      session_expired: "Oturumunuzun süresi doldu.",
+      forbidden: "Bu işlem için yetkiniz yok.",
+      // Belgelerim
+      ws_status_queued: "Sırada",
+      ws_status_processing: "İşleniyor",
+      ws_status_ready: "Hazır",
+      ws_status_failed: "İşlenemedi",
+      ws_percent: "%{pct}",
+      ws_doc_count: "{n} belge",
+      ws_chunks: "{n} parça",
+      ws_usage: "{used} / {total}",
+      ws_limits: "PDF veya DOCX · dosya başına en fazla {size}",
+      ws_custom_quota: "Size özel sınır",
+      ws_empty: "Henüz belge yüklemediniz.",
+      ws_uploading: "Yükleniyor… %{pct}",
+      ws_uploaded: "{n} belge yüklendi, işleniyor.",
+      ws_link_downloading: "Linkteki dosya indiriliyor…",
+      ws_link_added: "Linkteki belge eklendi, işleniyor.",
+      ws_doc_ready: "“{name}” hazır; artık soru sorabilirsiniz.",
+      ws_doc_failed: "“{name}” işlenemedi: {reason}",
+      ws_refused: "{name}: {reason}",
+      ws_delete_title: "Belgeyi Sil",
+      ws_delete_confirm: "“{name}” ve ondan çıkarılan tüm parçalar silinecek. Bu işlem geri alınamaz.",
+      ws_deleted: "Belge silindi.",
+      ws_open: "Belgeyi aç",
+      ws_welcome_empty: "CHaRM-AI yalnızca sizin yüklediğiniz PDF ve DOCX belgelerinden cevap verir. Soru sormak için önce bir belge yükleyin.",
+      ws_welcome_processing: "Belgeleriniz işleniyor. Hazır olduğunda soru sorabilirsiniz.",
+      // Sunucunun hata kodları
+      unsupported_type: "Yalnızca PDF ve DOCX dosyaları yüklenebilir.",
+      invalid_file: "Dosya bozuk ya da gerçekten bir PDF/DOCX dosyası değil.",
+      file_too_large: "Dosya, tek dosya için izin verilen boyuttan büyük.",
+      duplicate_document: "Bu adda bir belgeniz zaten var.",
+      quota_exceeded: "Belgeleriniz için yeterli alan kalmadı.",
+      too_large: "Yükleme çok büyük.",
+      no_file: "Dosya seçilmedi.",
+      not_found: "Belge bulunamadı.",
+      no_text: "Belgeden metin okunamadı (taranmış bir görüntü olabilir).",
+      chunk_quota_exceeded: "Bu belge işleme (parça) sınırınızı aşıyor.",
+      processing_failed: "Belge işlenemedi.",
+      no_documents: "Henüz belgeniz yok. Soru sormak için önce «Belgelerim» menüsünden PDF veya DOCX yükleyin.",
+      documents_processing: "Belgeleriniz hâlâ işleniyor. Hazır olduğunda tekrar sorun.",
+      invalid_url: "Link geçerli değil. http:// ya da https:// ile başlayan bir link girin.",
+      blocked_url: "Yerel ya da özel ağ adreslerine giden linkler indirilemez.",
+      download_failed: "Dosya linkten indirilemedi (adres bulunamadı, sunucu cevap vermedi ya da çok uzun sürdü).",
+      not_a_document: "Link bir PDF ya da DOCX dosyasına gitmiyor (örneğin bir web sayfası).",
+      downloads_busy: "Şu anda çok fazla indirme var. Lütfen bir dakika sonra tekrar deneyin.",
+      too_many_attempts: "Kısa sürede çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin."
     }
   },
   en: {
@@ -154,6 +228,24 @@ const i18n = {
     paste_url_placeholder: "Paste PDF Link (e.g., https://whc.unesco.org/...)",
     upload_url_btn: "Upload from Link",
     upload_warning: "This is not a regular file upload. Documents are split into hundreds of chunks and mathematical vectors are calculated. This process may take a while depending on file size.",
+    logout: "Log Out",
+    // My Documents (a user's or guest's own documents)
+    my_documents: "My Documents",
+    note_ws: "This AI answers only from the documents you upload. Manage them from «My Documents» on the left.",
+    ws_upload_title: "Upload Documents",
+    ws_info: "Your questions are answered only from the documents you upload here. Uploaded files are split into chunks and processed; large files can take a few minutes.",
+    ws_guest_note: "When the guest session ends (when you log out or after 24 hours), your documents are deleted permanently too.",
+    ws_drag_drop: "Drag & drop PDF or DOCX files, or choose",
+    ws_link_label: "Or add one from a link",
+    ws_link_placeholder: "Link to a PDF or DOCX (https://...)",
+    ws_link_btn: "Add",
+    ws_usage_title: "Usage",
+    ws_storage: "Storage",
+    ws_processing_limit: "Processing (chunks)",
+    ws_chunks_note: "Documents are split into chunks while they are processed; two files of the same size can give very different numbers of chunks. Whichever limit is reached first applies.",
+    ws_docs_title: "Your Documents",
+    ws_welcome_title: "Start with your own documents",
+    ws_welcome_btn: "Upload documents",
     dynamic: {
       voice_not_supported: "Your browser does not support voice input (use Chrome/Edge)",
       upload_failed: "Upload failed",
@@ -192,7 +284,63 @@ const i18n = {
       time_hr: "h",
       time_day: "d",
       sources_used: "Sources Used",
-      sources_additional: "Additional Retrieved Context"
+      sources_additional: "Additional Retrieved Context",
+      role_admin: "Administrator",
+      role_user: "User",
+      role_guest: "Guest",
+      guest_expires_in: "deleted in {time}",
+      hours_minutes: "{h} h {m} min",
+      minutes_only: "{m} min",
+      logout_guest_title: "End guest session",
+      logout_guest_confirm: "Logging out permanently deletes this guest session and its chats; you cannot return to it.",
+      logout_btn: "Log Out",
+      session_expired: "Your session has expired.",
+      forbidden: "You do not have permission to do this.",
+      // My Documents
+      ws_status_queued: "Waiting",
+      ws_status_processing: "Processing",
+      ws_status_ready: "Ready",
+      ws_status_failed: "Failed",
+      ws_percent: "{pct}%",
+      ws_doc_count: "{n} document(s)",
+      ws_chunks: "{n} chunks",
+      ws_usage: "{used} / {total}",
+      ws_limits: "PDF or DOCX · up to {size} per file",
+      ws_custom_quota: "Custom limit",
+      ws_empty: "You have not uploaded any documents yet.",
+      ws_uploading: "Uploading… {pct}%",
+      ws_uploaded: "{n} document(s) uploaded, processing.",
+      ws_link_downloading: "Downloading the file from the link…",
+      ws_link_added: "The document from the link was added and is being processed.",
+      ws_doc_ready: "“{name}” is ready; you can ask about it now.",
+      ws_doc_failed: "“{name}” could not be processed: {reason}",
+      ws_refused: "{name}: {reason}",
+      ws_delete_title: "Delete Document",
+      ws_delete_confirm: "“{name}” and all chunks taken from it will be deleted. This cannot be undone.",
+      ws_deleted: "Document deleted.",
+      ws_open: "Open document",
+      ws_welcome_empty: "CHaRM-AI answers only from the PDF and DOCX documents you upload. Upload a document to start asking questions.",
+      ws_welcome_processing: "Your documents are being processed. You can ask questions when they are ready.",
+      // Error codes from the server
+      unsupported_type: "Only PDF and DOCX files can be uploaded.",
+      invalid_file: "The file is damaged or is not really a PDF/DOCX file.",
+      file_too_large: "The file is larger than the limit for one file.",
+      duplicate_document: "You already have a document with this name.",
+      quota_exceeded: "There is not enough space left for your documents.",
+      too_large: "The upload is too large.",
+      no_file: "No file was selected.",
+      not_found: "Document not found.",
+      no_text: "No text could be read from the document (it may be a scanned image).",
+      chunk_quota_exceeded: "This document would go over your processing (chunk) limit.",
+      processing_failed: "The document could not be processed.",
+      no_documents: "You have no documents yet. Upload a PDF or DOCX file in «My Documents» to ask questions.",
+      documents_processing: "Your documents are still being processed. Please ask again when they are ready.",
+      invalid_url: "The link is not valid. Enter a link starting with http:// or https://.",
+      blocked_url: "Links to local or private network addresses cannot be downloaded.",
+      download_failed: "The file could not be downloaded from the link (address not found, no answer from the server, or it took too long).",
+      not_a_document: "The link does not lead to a PDF or DOCX file (for example, it is a web page).",
+      downloads_busy: "Too many downloads are running right now. Please try again in a minute.",
+      too_many_attempts: "Too many attempts in a short time. Please try again later."
     }
   }
 };
@@ -218,6 +366,12 @@ function applyLanguage(lang) {
   // Üst butondaki yazıyı güncelle
   const langText = document.getElementById('current-lang-text');
   if (langText) langText.textContent = lang === 'tr' ? 'TR' : 'EN';
+
+  // Kullanıcı menüsündeki rol yazısı da dile bağlı
+  renderUserBadge();
+
+  // Kendi metnini çizen diğer parçalar (ör. workspace.js) dil değişince yeniden çizer
+  document.dispatchEvent(new CustomEvent('charm:language', { detail: lang }));
 }
 
 function t(key) {
@@ -230,6 +384,16 @@ function t(key) {
 let conversations = [];         // [{id, title, messages:[]}]
 let activeConvId = null;       // Aktif sohbetin ID'si
 let isLoading = false;      // İstek devam ediyor mu?
+
+// Giriş yapan hesap: sunucu sayfaya yazar (index.html, #charm-user). Şifre vb. içermez.
+const CURRENT_USER = (() => {
+  try { return JSON.parse(document.getElementById('charm-user').textContent); }
+  catch { return null; }
+})();
+const IS_ADMIN = !!CURRENT_USER && CURRENT_USER.role === 'admin';
+// Her hesabın sohbet geçmişi bu tarayıcıda ayrı tutulur
+const CONV_KEY = CURRENT_USER ? `charm_conversations:${CURRENT_USER.id}` : 'charm_conversations';
+const LEGACY_CONV_KEY = 'charm_conversations';  // giriş sistemi gelmeden önce kaydedilen sohbetler
 
 /* ════════════════════════════════════════════
    DOM REFERANSLARI
@@ -271,13 +435,18 @@ document.addEventListener('keydown', e => {
 ════════════════════════════════════════════ */
 function loadConversations() {
   try {
-    const stored = localStorage.getItem('charm_conversations');
+    // Giriş sisteminden önceki sohbetler yöneticiye aittir: bir kez onun hesabına taşınır
+    if (IS_ADMIN && localStorage.getItem(CONV_KEY) === null && localStorage.getItem(LEGACY_CONV_KEY) !== null) {
+      localStorage.setItem(CONV_KEY, localStorage.getItem(LEGACY_CONV_KEY));
+      localStorage.removeItem(LEGACY_CONV_KEY);
+    }
+    const stored = localStorage.getItem(CONV_KEY);
     conversations = stored ? JSON.parse(stored) : [];
   } catch { conversations = []; }
 }
 
 function saveConversations() {
-  localStorage.setItem('charm_conversations', JSON.stringify(conversations));
+  localStorage.setItem(CONV_KEY, JSON.stringify(conversations));
 }
 
 function createConversation(firstMessage) {
@@ -291,6 +460,20 @@ function createConversation(firstMessage) {
 
 function getActiveConv() {
   return conversations.find(c => c.id === activeConvId) || null;
+}
+
+// Son N soru-cevap çifti: sunucu bunları sadece tek başına anlaşılmayan takip sorularını
+// (ör. "peki 2014'te?") aramadan önce netleştirmek için kullanır
+function buildChatHistory(conv, maxTurns = 3) {
+  if (!conv) return [];
+  const turns = [];
+  const msgs = conv.messages;
+  for (let i = 0; i < msgs.length - 1; i++) {
+    if (msgs[i].role === 'user' && msgs[i + 1].role === 'ai' && msgs[i + 1].content) {
+      turns.push({ question: msgs[i].content, answer: msgs[i + 1].content });
+    }
+  }
+  return turns.slice(-maxTurns);
 }
 
 function addMessageToConv(convId, role, content, sources = []) {
@@ -452,6 +635,30 @@ function showWelcomeView() {
 })();
 
 /* ════════════════════════════════════════════
+   SUNUCU İSTEKLERİ
+════════════════════════════════════════════ */
+// Uygulamanın kendi API'si için fetch: 401 oturumun bittiği anlamına gelir, giriş sayfasına dönülür
+async function apiFetch(url, options) {
+  const resp = await fetch(url, options);
+  if (resp.status === 401) {
+    window.location.href = '/login?expired=1';
+    throw new Error(t('session_expired'));
+  }
+  return resp;
+}
+
+// Reddedilen isteğin sebebi; sunucu bilinen bir kod gönderdiyse çevirisi gösterilir
+async function readErrorMessage(resp) {
+  try {
+    const data = await resp.json();
+    if (data.code && i18n[currentLang].dynamic[data.code]) return t(data.code);
+    return data.error || `HTTP ${resp.status}`;
+  } catch {
+    return `HTTP ${resp.status}`;
+  }
+}
+
+/* ════════════════════════════════════════════
    MESAJ GÖNDERME
 ════════════════════════════════════════════ */
 async function sendMessage(text) {
@@ -466,6 +673,9 @@ async function sendMessage(text) {
     showChatView();
     renderConvList();
   }
+
+  // Geçmiş, yeni soru eklenmeden önce alınır
+  const history = buildChatHistory(getActiveConv());
 
   // Kullanıcı balonu
   addMessageToConv(activeConvId, 'user', text);
@@ -491,13 +701,18 @@ async function sendMessage(text) {
     const selC = document.getElementById('model-selector-chat');
     const selectedModel = (selC && !selC.closest('[hidden]') ? selC : selW)?.value || 'openai/gpt-oss-20b';
 
-    const resp = await fetch('/api/chat', {
+    const resp = await apiFetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, model: selectedModel })
+      body: JSON.stringify({ message: text, model: selectedModel, history })
     });
 
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    if (!resp.ok) {
+      // Cevap başlamadan reddedildi (ör. yetki yok): bağlantı hatası yerine sebebi göster
+      typingEl.remove();
+      appendMessageBubble('ai', `${t('error')}: ${await readErrorMessage(resp)}`, []);
+      return;
+    }
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
@@ -587,8 +802,8 @@ function formatMessageContent(content, sources) {
         const idx = parseInt(idxStr, 10) - 1;
         if (idx >= 0 && idx < sources.length) {
           const src = sources[idx];
-          const url = src.url || '#';
-          return `<a href="${url}" target="_blank" class="inline-citation" title="${escHtml(src.name || '')}">${srcMatch}</a>`;
+          const url = safeSourceUrl(src.url);
+          return `<a href="${url}" target="_blank" rel="noopener" class="inline-citation" title="${escHtml(src.name || '')}">${srcMatch}</a>`;
         }
         return srcMatch;
       });
@@ -717,7 +932,7 @@ function renderSources(parentEl, sources, aiText = "") {
       if (typeof src === 'string') {
         item.innerHTML = num + escHtml(src);
       } else if (src && typeof src === 'object') {
-        item.innerHTML = `${num}<a href="${src.url || '#'}" target="_blank" style="color: inherit; text-decoration: underline;">${escHtml(src.name || t('unknown_source'))} (${t('page')} ${src.page || '?'})</a>`;
+        item.innerHTML = `${num}<a href="${safeSourceUrl(src.url)}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">${escHtml(src.name || t('unknown_source'))} (${t('page')} ${escHtml(src.page || '?')})</a>`;
       }
 
       list.appendChild(item);
@@ -817,8 +1032,15 @@ function setInputsDisabled(val) {
   chatSend.disabled = val;
 }
 
+// Metni HTML içine (öğe metni ya da tırnaklı öznitelik değeri olarak) güvenle koymak için
 function escHtml(str) {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Kaynak linkleri yalnızca bu sitenin kendi adresleri olabilir (ör. /api/my-documents/…/file#page=3)
+function safeSourceUrl(url) {
+  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') ? escHtml(url) : '#';
 }
 
 function getRelativeTime(ts) {
@@ -1105,6 +1327,57 @@ document.getElementById('dm-clear-all').addEventListener('click', () => {
 });
 
 /* ════════════════════════════════════════════
+   HESAP — kullanıcı menüsü ve çıkış
+════════════════════════════════════════════ */
+function formatDuration(seconds) {
+  const totalMin = Math.max(0, Math.floor(seconds / 60));
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0
+    ? t('hours_minutes').replace('{h}', h).replace('{m}', m)
+    : t('minutes_only').replace('{m}', m);
+}
+
+// Kullanıcı menüsünde hesap adı ve rolü, avatarda adın ilk harfi
+function renderUserBadge() {
+  if (!CURRENT_USER) return;
+  const nameEl = document.getElementById('user-menu-name');
+  const roleEl = document.getElementById('user-menu-role');
+  const avatarEl = document.querySelector('#avatar-btn .avatar');
+  if (nameEl) nameEl.textContent = CURRENT_USER.username;
+  if (avatarEl) avatarEl.textContent = (CURRENT_USER.username[0] || '?').toUpperCase();
+  if (roleEl) {
+    let text = t(`role_${CURRENT_USER.role}`);
+    if (CURRENT_USER.role === 'guest' && CURRENT_USER.expires_at) {
+      const secondsLeft = CURRENT_USER.expires_at - Date.now() / 1000;
+      text += ' · ' + t('guest_expires_in').replace('{time}', formatDuration(secondsLeft));
+    }
+    roleEl.textContent = text;
+  }
+}
+
+async function logout() {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST' });
+  } catch { /* giriş sayfasına yine de gidilir */ }
+  // Misafirin sohbetleri bir daha açılamaz, bu tarayıcıdan da silinir
+  if (CURRENT_USER && CURRENT_USER.role === 'guest') localStorage.removeItem(CONV_KEY);
+  window.location.href = '/login';
+}
+
+// Misafir için kalan süre menü her açıldığında güncellenir
+avatarBtn.addEventListener('click', renderUserBadge);
+
+document.getElementById('dm-logout').addEventListener('click', () => {
+  userMenu.setAttribute('hidden', '');
+  if (CURRENT_USER && CURRENT_USER.role === 'guest') {
+    openConfirm(t('logout_guest_title'), t('logout_guest_confirm'), logout, t('logout_btn'));
+  } else {
+    logout();
+  }
+});
+
+/* ════════════════════════════════════════════
    ONAY DİYALOĞU
 ════════════════════════════════════════════ */
 const confirmOverlay = document.getElementById('confirm-overlay');
@@ -1115,9 +1388,10 @@ const confirmOk = document.getElementById('confirm-ok');
 
 let _confirmCallback = null;
 
-function openConfirm(title, desc, onOk) {
+function openConfirm(title, desc, onOk, okLabel) {
   confirmTitle.textContent = title;
   confirmDesc.textContent = desc;
+  confirmOk.textContent = okLabel || i18n[currentLang].delete;
   _confirmCallback = onOk;
   confirmOverlay.removeAttribute('hidden');
   if (window.lucide) lucide.createIcons();
@@ -1361,7 +1635,7 @@ urlUploadBtn.addEventListener('click', async () => {
   progressFile.textContent = 'Downloading PDF...';
 
   try {
-    const resp = await fetch('/api/upload-url', {
+    const resp = await apiFetch('/api/upload-url', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url })
@@ -1372,7 +1646,7 @@ urlUploadBtn.addEventListener('click', async () => {
       urlInput.value = '';
       pollIngestStatus(); // Polling döngüsünü başlat
     } else {
-      alert(data.error || t('upload_failed'));
+      alert(data.code && i18n[currentLang].dynamic[data.code] ? t(data.code) : (data.error || t('upload_failed')));
       ingestProgress.setAttribute('hidden', 'true');
     }
   } catch (err) {
@@ -1399,7 +1673,7 @@ async function uploadFiles(files) {
   progressFile.textContent = '';
 
   try {
-    const resp = await fetch('/api/upload', { method: 'POST', body: formData });
+    const resp = await apiFetch('/api/upload', { method: 'POST', body: formData });
 
     // Yanıt JSON değilse (örn. Flask 413 Payload Too Large HTML hatası döndürdüyse)
     const contentType = resp.headers.get('content-type');
@@ -1439,7 +1713,7 @@ function pollIngestStatus() {
 
 async function checkIngestStatus() {
   try {
-    const resp = await fetch('/api/ingest-status');
+    const resp = await apiFetch('/api/ingest-status');
     const s = await resp.json();
 
     if (s.running) {
@@ -1495,7 +1769,7 @@ async function loadDocuments(page = 1, query = '') {
   const url = `/api/documents?page=${page}&per_page=50&q=${encodeURIComponent(query)}`;
 
   try {
-    const resp = await fetch(url);
+    const resp = await apiFetch(url);
     const data = await resp.json();
 
     docCountBadge.textContent = `${data.total.toLocaleString('tr-TR')} doc(s)`;
@@ -1523,7 +1797,7 @@ async function loadDocuments(page = 1, query = '') {
             `"${name}" — ${t('delete_doc_confirm')}`,
             async () => {
               try {
-                const r = await fetch(`/api/documents/${encodeURIComponent(name)}`, { method: 'DELETE' });
+                const r = await apiFetch(`/api/documents/${encodeURIComponent(name)}`, { method: 'DELETE' });
                 const j = await r.json();
                 if (j.ok) {
                   loadDocuments(_docPage, docSearch.value);
@@ -1722,7 +1996,7 @@ document.addEventListener('click', e => {
 // Config yükle
 async function loadRagConfig() {
   try {
-    const resp = await fetch('/api/rag-config');
+    const resp = await apiFetch('/api/rag-config');
     const cfg = await resp.json();
 
     if (!cfg.use_reranker) {
@@ -1784,7 +2058,7 @@ async function saveRagConfig() {
     score_threshold: parseFloat(document.getElementById('cfg-threshold').value),
   };
   try {
-    const resp = await fetch('/api/rag-config', {
+    const resp = await apiFetch('/api/rag-config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)

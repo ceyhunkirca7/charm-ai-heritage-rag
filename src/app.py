@@ -5,13 +5,12 @@ Exposes the RAG engine as an HTTP API and serves the user interface.
 import os
 import sys
 import json
+import shutil
 import threading
-from flask import Flask, request, jsonify, render_template, Response, stream_with_context, send_from_directory
-from flask_cors import CORS
+import time
+from flask import Flask, request, jsonify, render_template, Response, stream_with_context, send_from_directory, send_file
+from types import SimpleNamespace
 from werkzeug.utils import secure_filename
-import requests
-import re
-from urllib.parse import urlparse
 
 # Add the folder containing rag_engine.py to the import path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -27,119 +26,137 @@ MAX_MB      = 5000  # 5 GB limit
 from dotenv import load_dotenv
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
+import auth
+import ingest_queue
+import link_download
+import web_auth
+import workspaces
+from web_auth import allow, SIGNED_IN
+
 app = Flask(__name__)
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
 app.config['MAX_CONTENT_LENGTH']        = MAX_MB * 1024 * 1024
-CORS(app)
+# No CORS: the interface is served by this same app, so other websites get no access to the API.
+
+# Accounts and sign-in (see web_auth.py): every route below says who may use it with @allow(...)
+app.secret_key = auth.load_secret_key()
+web_auth.init_app(app, auth.UserStore(auth.users_db_path()))
+
+# Documents are turned into chunks by one background worker, one document at a time: the admin's
+# uploads to the main database and the users' and guests' uploads take turns (see ingest_queue.py).
+ingest = ingest_queue.IngestQueue()
+
+
+def _account_role(account_id):
+    user = app.config["USER_STORE"].get(account_id)
+    return user.role if user else None
+
+
+def workspace_manager():
+    """Users' and guests' own documents (see workspaces.py); the tests swap in a temporary one."""
+    return app.config["WORKSPACES"]
+
+
+def _accounts_deleted(account_ids):
+    for account_id in account_ids:
+        workspace_manager().remove_owner(account_id)
+
+
+app.config["WORKSPACES"] = workspaces.WorkspaceManager(auth.user_data_dir(), ingest, _account_role)
+app.config["ON_ACCOUNTS_DELETED"] = _accounts_deleted
 
 @app.after_request
 def add_no_cache_headers(response):
     response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     response.headers['Pragma']        = 'no-cache'
     response.headers['Expires']       = '0'
+    # Other sites may not show these pages in a frame (clickjacking) or make the browser guess file types
+    response.headers['X-Frame-Options']        = 'DENY'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Referrer-Policy']        = 'same-origin'
     return response
 
 
-# ── Ingestion status tracking ─────────────────────────────────────────────────
+# ── Main database ingestion (admin uploads) ───────────────────────────────────
+# Each uploaded file is one job of the shared ingestion worker. _ingest_status describes the
+# admin's current batch of uploads for the progress bar; files uploaded while a batch is being
+# processed join it.
+MAIN_DB       = "main-database"  # owner of the admin's uploads in the ingestion queue (never an account id)
+CHUNK_SIZE    = 1000
+CHUNK_OVERLAP = 150
+BATCH_SIZE    = 50
+
 _ingest_lock   = threading.Lock()
+_ingest_failed = []
 _ingest_status = {
-    "running":      False,
-    "current":      0,
-    "total":        0,
-    "current_file": "",
-    "done":         False,
-    "error":        None,
-    "added":        0,
+    "running":       False,
+    "current":       0,
+    "total":         0,
+    "current_file":  "",
+    "done":          False,
+    "error":         None,
+    "added":         0,
+    "current_chunk": 0,
+    "total_chunks":  0,
 }
 
 
-def run_ingest_background(specific_files=None):
-    """Runs the ingestion logic in the background. If specific_files is given, only those files are processed."""
-    global _ingest_status
-
+def queue_main_files(paths):
+    """Queues uploaded files for the main database."""
     with _ingest_lock:
-        _ingest_status.update({
-            "running": True, "done": False, "error": None,
-            "current": 0, "total": 0, "current_file": "", "added": 0,
-            "current_chunk": 0, "total_chunks": 0
-        })
+        if not _ingest_status["running"]:
+            _ingest_status.update({"running": True, "done": False, "error": None, "current": 0, "total": 0,
+                                   "current_file": "", "added": 0, "current_chunk": 0, "total_chunks": 0})
+            _ingest_failed.clear()
+        _ingest_status["total"] += len(paths)
+        for path in paths:
+            name = os.path.basename(path)
+            ingest.submit(ingest_queue.Job(MAIN_DB, name, lambda job, path=path: _ingest_main_file(path), label=name))
 
+
+def _ingest_main_file(path):
+    """Ingestion job: splits one file into chunks and stores them in the main database."""
+    fname = os.path.basename(path)
+    with _ingest_lock:
+        _ingest_status.update({"current": _ingest_status["current"] + 1, "current_file": fname,
+                               "current_chunk": 0, "total_chunks": 0})
+    stored = False
     try:
         from document_processor import DocumentProcessor
-        from vector_store import VectorStore
-
-        CHUNK_SIZE    = 1000
-        CHUNK_OVERLAP = 150
-        BATCH_SIZE    = 50
-        COLL_NAME     = "architecture_docs"
-        DB_PATH       = os.path.join(BASE_DIR, "chroma_db")
-
-        if specific_files is not None:
-            new_docs = specific_files
-        else:
-            all_docs  = _find_all_docs(DATA_DIR)
-            processed = _load_processed()
-            new_docs  = [p for p in all_docs if os.path.basename(p) not in processed]
-
-        with _ingest_lock:
-            _ingest_status["total"] = len(new_docs)
-
-        if not new_docs:
-            with _ingest_lock:
-                _ingest_status.update({"running": False, "done": True})
-            return
+        import rag_engine
 
         processor = DocumentProcessor(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
-        store     = VectorStore(db_path=DB_PATH, collection_name=COLL_NAME)
-
-        for idx, file_path in enumerate(new_docs, 1):
-            fname = os.path.basename(file_path)
-            with _ingest_lock:
-                _ingest_status["current"]      = idx
-                _ingest_status["current_file"] = fname
-                _ingest_status["current_chunk"] = 0
-                _ingest_status["total_chunks"] = 0
-
-            pages = processor.extract_text(file_path)
-            if not pages:
-                continue
-
+        pages = processor.extract_text(path)
+        if not pages:
+            print(f"No text could be extracted from '{fname}'.")
+        else:
             chunks = processor.split_documents(pages)
-
             with _ingest_lock:
                 _ingest_status["total_chunks"] = len(chunks)
-                _ingest_status["current_chunk"] = 0
-
+            store = rag_engine.get_main_store()  # shares the embedding model with the chat
             for batch_start in range(0, len(chunks), BATCH_SIZE):
                 batch = chunks[batch_start: batch_start + BATCH_SIZE]
-                store.add_chunks(batch)
-
+                store.add_chunks(batch, first_index=batch_start)  # IDs count across the whole file
                 with _ingest_lock:
                     _ingest_status["current_chunk"] += len(batch)
-
+            # Only stored files are written to the log, so a failed one is retried on the next ingest
             with open(LOG_FILE, "a", encoding="utf-8") as f:
                 f.write(fname + "\n")
-
-            with _ingest_lock:
-                _ingest_status["added"] += 1
-
+            stored = True
     except Exception as e:
-        with _ingest_lock:
-            _ingest_status["error"] = str(e)
+        print(f"Error while ingesting '{fname}': {e}")
     finally:
         with _ingest_lock:
-            _ingest_status["running"]      = False
-            _ingest_status["done"]         = True
-            _ingest_status["current_file"] = ""
-
-
-def _find_all_docs(root_dir):
-    files = []
-    for dirpath, _, filenames in os.walk(root_dir):
-        for fname in filenames:
-            if os.path.splitext(fname)[1].lower() in ALLOWED_EXT:
-                files.append(os.path.join(dirpath, fname))
-    return sorted(files)
+            if stored:
+                _ingest_status["added"] += 1
+            else:
+                _ingest_failed.append(fname)
+            if ingest.pending(MAIN_DB) <= 1:  # this job is the last one: the batch is finished
+                _ingest_status.update({"running": False, "done": True, "current_file": ""})
+                if _ingest_failed:
+                    # Shown in the UI's ingest status
+                    _ingest_status["error"] = (f"{len(_ingest_failed)} file(s) could not be stored: "
+                                               f"{', '.join(_ingest_failed)}")
 
 
 def _load_processed():
@@ -164,30 +181,43 @@ def init_rag():
 # ═══════════════════════════════════════════════════════════════════
 
 @app.route("/")
+@allow(*SIGNED_IN)
 def index():
-    return render_template("index.html")
+    user = web_auth.current_user()
+    return render_template("index.html", user=user.public())
 
 
 @app.route("/api/chat", methods=["POST"])
+@allow(*SIGNED_IN)
 def chat():
-    data    = request.get_json(force=True)
-    message = (data.get("message") or "").strip()
+    user    = web_auth.current_user()
+    data    = request.get_json(force=True, silent=True) or {}
+    message = str(data.get("message") or "").strip()
     model   = data.get("model") or None  # Model selected in the UI
+    history = data.get("history") or []  # Previous turns of this chat (validated in rag_engine)
     if not message:
         return jsonify({"error": "Message cannot be empty."}), 400
 
+    # Admins ask the main database. Users and guests never do: they ask their own documents only.
+    workspace = None
+    if not user.is_admin:
+        manager = workspace_manager()
+        counts = manager.store.status_counts(user.id)
+        if not counts.get("ready"):
+            if counts.get("queued") or counts.get("processing"):
+                return web_auth.error(409, "documents_processing",
+                                      "Your documents are still being processed. Please ask again when they are ready.")
+            return web_auth.error(409, "no_documents",
+                                  "You have no documents yet. Upload a PDF or DOCX file in My Documents first.")
+        workspace = manager.workspace(user.id)
+
     def generate():
         try:
-            from rag_engine import ask
-            result  = ask(message, model=model)
-            answer  = result.get("answer", "")
-            sources = result.get("sources", [])
-
-            words = answer.split(" ")
-            for i, word in enumerate(words):
-                chunk   = word if i == 0 else " " + word
-                payload = json.dumps({"type": "token", "content": chunk})
-                yield f"data: {payload}\n\n"
+            from rag_engine import ask_stream
+            # Retrieval runs here; the answer is then forwarded piece by piece while the LLM writes it
+            result = ask_stream(message, model=model, history=history, workspace=workspace)
+            for piece in result["answer_stream"]:
+                yield f"data: {json.dumps({'type': 'token', 'content': piece})}\n\n"
 
             # Send sources in a structured format (name + page)
             structured_sources = result.get("structured_sources", [])
@@ -204,6 +234,7 @@ def chat():
 
 
 @app.route("/api/serve-doc/<path:filename>")
+@allow("admin")
 def serve_document(filename):
     """Serves uploaded PDF/DOCX files to the browser (used by source links).
 
@@ -233,6 +264,7 @@ def serve_document(filename):
 
 
 @app.route("/api/documents", methods=["GET"])
+@allow("admin")
 def list_documents():
     """Returns the processed files in the database, paginated."""
     page     = int(request.args.get("page", 1))
@@ -257,6 +289,7 @@ def list_documents():
     })
 
 @app.route("/api/documents/<path:filename>", methods=["DELETE"])
+@allow("admin")
 def delete_document(filename):
     """Deletes the given file from disk, ChromaDB and the processed-files log."""
     import chromadb
@@ -310,6 +343,7 @@ def delete_document(filename):
 
 
 @app.route("/api/upload", methods=["POST"])
+@allow("admin")
 def upload_file():
     """Uploads PDF/DOCX files and triggers ingestion."""
     if "file" not in request.files:
@@ -334,10 +368,7 @@ def upload_file():
     if not saved:
         return jsonify({"error": "No valid files could be saved.", "skipped": skipped}), 400
 
-    if not _ingest_status["running"]:
-        full_paths = [os.path.join(DATA_DIR, name) for name in saved]
-        t = threading.Thread(target=run_ingest_background, args=(full_paths,), daemon=True)
-        t.start()
+    queue_main_files([os.path.join(DATA_DIR, name) for name in saved])
 
     return jsonify({
         "message": f"{len(saved)} file(s) uploaded, processing started.",
@@ -345,78 +376,164 @@ def upload_file():
         "skipped": skipped,
     })
 
-@app.route("/api/upload-url", methods=["POST"])
-def upload_url():
-    """Downloads a PDF from the given URL and triggers ingestion."""
-    data = request.get_json(force=True)
-    if not data or "url" not in data:
-        return jsonify({"error": "URL not provided."}), 400
+# ── Documents from links (see link_download.py) ──
+# The server itself connects to the link, so link_download refuses local and private network
+# addresses (SSRF). A download keeps its request waiting, so only a few run at once.
+LINK_DOWNLOADS_AT_ONCE = 3
+ADMIN_LINK_MAX_BYTES = 500 * 1024 * 1024
+ADMIN_LINK_DEADLINE = 10 * 60
+_link_slots = threading.BoundedSemaphore(LINK_DOWNLOADS_AT_ONCE)
+app.config["LINK_DOWNLOADER"] = link_download.LinkDownloader()  # the tests swap in a fake one
 
-    url = data["url"].strip()
-    if not url.startswith("http"):
-        url = "https://" + url
 
+def download_link(url, max_bytes, deadline=link_download.DEADLINE):
+    """Downloads a PDF/DOCX from url (link_download.Download); raises link_download.DownloadError."""
+    if not isinstance(url, str) or not url.strip():
+        raise link_download.DownloadError("invalid_url")
+    if not _link_slots.acquire(blocking=False):
+        raise link_download.DownloadError("downloads_busy", status=503)
     try:
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        }
-        r = requests.get(url, stream=True, timeout=30, headers=headers)
-        r.raise_for_status()
+        return app.config["LINK_DOWNLOADER"].download(url, max_bytes, deadline)
+    finally:
+        _link_slots.release()
 
-        content_type = r.headers.get("Content-Type", "")
-        # UNESCO documents usually return "application/pdf"
-        if "pdf" not in content_type.lower() and "document" not in content_type.lower():
-            return jsonify({"error": f"Invalid file type ({content_type}). Only PDF/DOCX are supported."}), 400
 
-        # Determine the file name
-        filename = None
-        cd = r.headers.get("Content-Disposition")
-        if cd:
-            match = re.search(r'filename="?([^"]+)"?', cd)
-            if match:
-                filename = match.group(1)
+@app.route("/api/upload-url", methods=["POST"])
+@allow("admin")
+def upload_url():
+    """Downloads a PDF/DOCX from a link into the main database's folder and queues it."""
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        download = download_link(data.get("url"), ADMIN_LINK_MAX_BYTES, ADMIN_LINK_DEADLINE)
+    except link_download.DownloadError as e:
+        return web_auth.error(e.status, e.code, str(e))
 
-        if not filename:
-            parsed = urlparse(url)
-            basename = os.path.basename(parsed.path)
-            if basename:
-                filename = basename
-                if not filename.lower().endswith(".pdf"):
-                    filename += ".pdf"
-            else:
-                filename = "downloaded_document.pdf"
-
-        safe_name = secure_filename(filename)
-        if not safe_name:
-            safe_name = "downloaded_document.pdf"
-
+    with download:
+        safe_name = secure_filename(download.name)
+        if not safe_name.lower().endswith(download.ext):  # e.g. a name without Latin letters
+            safe_name = "downloaded_document" + download.ext
         os.makedirs(DATA_DIR, exist_ok=True)
         dest = os.path.join(DATA_DIR, safe_name)
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(download.file, out, 1024 * 1024)
 
-        with open(dest, 'wb') as f:
-            for chunk in r.iter_content(chunk_size=8192):
-                if chunk:
-                    f.write(chunk)
-
-        # Start ingestion
-        if not _ingest_status["running"]:
-            t = threading.Thread(target=run_ingest_background, args=([dest],), daemon=True)
-            t.start()
-
-        return jsonify({"ok": True, "saved": [safe_name]})
-
-    except Exception as e:
-        return jsonify({"error": f"Download error: {str(e)}"}), 500
+    queue_main_files([dest])
+    return jsonify({"ok": True, "saved": [safe_name]})
 
 
 @app.route("/api/ingest-status", methods=["GET"])
+@allow("admin")
 def ingest_status_route():
     """Current ingestion status (polled by the frontend)."""
     with _ingest_lock:
         return jsonify(dict(_ingest_status))
 
 
+# ── My Documents: each user's and guest's own workspace (see workspaces.py) ──
+# Every route works on the signed-in account's own documents only; a document id of another
+# account is simply not found.
+UPLOAD_OVERHEAD = 1024 * 1024  # room for the multipart headers around the uploaded files
+
+
+@app.route("/api/my-documents", methods=["GET"])
+@allow("user", "guest")
+def my_documents():
+    """The account's documents with their processing state, the space used and the limits."""
+    return jsonify(workspace_manager().overview(web_auth.current_user()))
+
+
+@app.route("/api/my-documents", methods=["POST"])
+@allow("user", "guest")
+def upload_my_documents():
+    """Uploads PDF/DOCX files ("file" fields) and queues them for processing."""
+    user = web_auth.current_user()
+    manager = workspace_manager()
+    free = manager.quota_for(user.id, user.role).max_bytes - manager.store.usage(user.id).bytes
+    if free <= 0:
+        return web_auth.error(413, "quota_exceeded", workspaces.MESSAGES["quota_exceeded"])
+    # A body larger than the free space could never be stored, so it is refused before it is read
+    request.max_content_length = free + UPLOAD_OVERHEAD
+
+    files = [f for f in request.files.getlist("file") if f and f.filename]
+    if not files:
+        return web_auth.error(400, "no_file", "No file was sent.")
+    try:
+        saved, refused = manager.upload(user, files)
+    except workspaces.WorkspaceError as e:
+        return web_auth.error(e.status, e.code, str(e))
+    if not saved:
+        code = refused[0]["code"] if refused else "no_file"
+        return jsonify({"error": workspaces.MESSAGES.get(code, code), "code": code, "refused": refused}), 400
+    return jsonify({"saved": [doc.public() for doc in saved], "refused": refused}), 201
+
+
+@app.route("/api/my-documents/link", methods=["POST"])
+@allow("user", "guest")
+def add_my_document_from_link():
+    """Downloads a PDF/DOCX from a link ({"url": ...}) and queues it like an uploaded file."""
+    user = web_auth.current_user()
+    data = request.get_json(force=True, silent=True) or {}
+    url = data.get("url")
+    if not isinstance(url, str) or not url.strip():
+        return web_auth.error(400, "invalid_url", link_download.MESSAGES["invalid_url"])
+    manager = workspace_manager()
+    quota = manager.quota_for(user.id, user.role)
+    free = quota.max_bytes - manager.store.usage(user.id).bytes
+    if free <= 0:
+        return web_auth.error(413, "quota_exceeded", workspaces.MESSAGES["quota_exceeded"])
+    too_many = web_auth.count_link_download(user.id)
+    if too_many:
+        return too_many
+
+    try:
+        download = download_link(url, min(quota.max_file_bytes, free))
+    except link_download.DownloadError as e:
+        if e.code == "file_too_large" and free < quota.max_file_bytes:
+            return web_auth.error(413, "quota_exceeded", workspaces.MESSAGES["quota_exceeded"])
+        return web_auth.error(e.status, e.code, str(e))
+    with download:
+        try:
+            saved, refused = manager.upload(user, [SimpleNamespace(filename=download.name, stream=download.file)])
+        except workspaces.WorkspaceError as e:
+            return web_auth.error(e.status, e.code, str(e))
+    if not saved:
+        code = refused[0]["code"] if refused else "upload_failed"
+        return jsonify({"error": workspaces.MESSAGES.get(code, code), "code": code, "refused": refused}), 400
+    return jsonify({"saved": [doc.public() for doc in saved], "refused": refused}), 201
+
+
+@app.route("/api/my-documents/<doc_id>", methods=["DELETE"])
+@allow("user", "guest")
+def delete_my_document(doc_id):
+    try:
+        doc = workspace_manager().delete_document(web_auth.current_user(), doc_id)
+    except workspaces.WorkspaceError as e:
+        return web_auth.error(e.status, e.code, str(e))
+    return jsonify({"ok": True, "deleted": doc.id})
+
+
+@app.route("/api/my-documents/<doc_id>/file")
+@allow("user", "guest")
+def my_document_file(doc_id):
+    """Opens an uploaded document (the links under answers point here, with #page=N)."""
+    manager = workspace_manager()
+    doc = manager.store.get(doc_id, owner=web_auth.current_user().id)
+    path = manager.file_path(doc) if doc is not None and doc.status != "failed" else None
+    if path is None or not os.path.isfile(path):
+        return web_auth.error(404, "not_found", workspaces.MESSAGES["not_found"])
+    return send_file(path, mimetype=workspaces.ALLOWED_TYPES[doc.ext], as_attachment=doc.ext != ".pdf",
+                     download_name=doc.name, max_age=0)
+
+
+@app.errorhandler(413)
+def request_too_large(error):
+    if request.path.startswith("/api/"):
+        return web_auth.error(413, "too_large", "The upload is too large.")
+    return error
+
+
 @app.route("/api/rag-config", methods=["GET"])
+@allow("admin")
 def get_rag_config():
     """Returns the current RAG configuration."""
     import rag_engine
@@ -432,6 +549,7 @@ def get_rag_config():
 
 
 @app.route("/api/rag-config", methods=["POST"])
+@allow("admin")
 def set_rag_config():
     """Updates RAG parameters at runtime."""
     import rag_engine
@@ -474,6 +592,36 @@ def set_rag_config():
     return jsonify({"ok": True})
 
 
+# ── Background clean-up ───────────────────────────────────────────────────────
+CLEANUP_INTERVAL = 15 * 60  # seconds between clean-ups while the app runs
+
+
+def start_background_work():
+    """Run once when the server starts, before it serves requests."""
+    users = app.config["USER_STORE"]
+    expired = users.purge_expired_guests()
+    if expired:
+        print(f"  Deleted {len(expired)} expired guest account(s).")
+    # Deletes the workspaces of accounts that are gone (including the guests above), frees the
+    # space of deleted vector collections and continues documents left unfinished at the last stop
+    summary = workspace_manager().start()
+    if summary["removed"] or summary["resumed"]:
+        print(f"  Workspaces: deleted {summary['removed']} of removed accounts, "
+              f"continuing {summary['resumed']} unfinished document(s).")
+    threading.Thread(target=_clean_up_regularly, name="clean-up", daemon=True).start()
+
+
+def _clean_up_regularly():
+    """Deletes expired guests and the workspaces of deleted accounts (e.g. from manage_users.py)."""
+    while True:
+        time.sleep(CLEANUP_INTERVAL)
+        try:
+            app.config["USER_STORE"].purge_expired_guests()
+            workspace_manager().collect_garbage()
+        except Exception as e:
+            print(f"[clean-up] {e}")
+
+
 # ── Entry Point ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
@@ -482,7 +630,14 @@ if __name__ == "__main__":
     print("  Open http://localhost:5000 in your browser")
     print("  (AI models will be loaded when the first question is asked)")
     print("=" * 60)
-    # Listen on localhost only by default: the API has no authentication yet,
-    # so it must not be reachable from the network. Override with APP_HOST=0.0.0.0 in .env if needed.
+
+    start_background_work()
+    users = app.config["USER_STORE"]
+    if users.count_admins() == 0:
+        print("  No admin account yet. Create one with:")
+        print("    .\\venv\\Scripts\\python.exe scripts/manage_users.py add-admin <name>")
+
+    # Listen on localhost only by default. On a server, put the app behind a reverse proxy
+    # with HTTPS (see README) instead of exposing it directly with APP_HOST=0.0.0.0.
     host = os.getenv("APP_HOST", "127.0.0.1")
     app.run(debug=False, host=host, port=5000, threaded=True)

@@ -1,0 +1,245 @@
+/* ═══════════════════════════════════════════════════════
+   CHaRM-AI — auth.css
+   Sign-in page, and what each role sees on the main page.
+   Loaded after style.css and uses its colour variables.
+   ═══════════════════════════════════════════════════════ */
+
+/* ── Role-based visibility on the main page ───────────────
+   Admin-only controls are hidden for users and guests.
+   This is only cosmetic: the server refuses those requests anyway. */
+body:not(.role-admin) [data-admin-only] { display: none !important; }
+
+/* User menu header: account name and role */
+.user-menu-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.user-menu-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-all;
+}
+.user-menu-role {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* ── Sign-in page ─────────────────────────────────────── */
+html.auth-html,
+html.auth-html body {
+  overflow: auto;
+}
+
+.auth-signature {
+  position: absolute;
+  top: 20px;
+  left: 30px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.auth-signature strong { color: var(--text); opacity: 0.8; }
+
+.auth-topbar {
+  position: absolute;
+  top: 18px;
+  right: 24px;
+}
+
+.auth-lang-btn {
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.auth-lang-btn:hover { background: var(--bg); }
+
+.auth-wrap {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 90px 16px 40px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--card-bg);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  padding: 32px 28px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.auth-logo {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  margin-bottom: 6px;
+}
+.auth-brand .charm-title { font-size: 30px; }
+.auth-brand .charm-subtitle { font-size: 13px; }
+
+.auth-notice {
+  background: rgba(59, 130, 246, 0.1);
+  border-left: 4px solid #3b82f6;
+  border-radius: 4px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg);
+  border-radius: var(--radius-sm);
+}
+.auth-tab {
+  border: none;
+  background: transparent;
+  padding: 8px 0;
+  border-radius: 7px;
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.auth-tab.active {
+  background: var(--card-bg);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.auth-form[hidden] { display: none; }
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.auth-field input {
+  font-family: var(--font);
+  font-size: 15px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.auth-field input:focus {
+  border-color: #888888;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.06);
+}
+
+.auth-submit,
+.auth-guest-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+.auth-submit {
+  border: none;
+  background: #1A1A1A;
+  color: #FFFFFF;
+}
+.auth-submit:hover { background: #333333; }
+body.dark .auth-submit { background: #F0F0F0; color: #111111; }
+body.dark .auth-submit:hover { background: #DDDDDD; }
+
+.auth-guest-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+}
+.auth-guest-btn:hover { background: var(--bg); }
+
+.auth-submit:disabled,
+.auth-guest-btn:disabled,
+.auth-tab:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+body.auth-busy { cursor: progress; }
+
+.auth-error {
+  background: rgba(211, 47, 47, 0.08);
+  color: #D32F2F;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.auth-error[hidden] { display: none; }
+body.dark .auth-error { color: #EF9A9A; background: rgba(239, 154, 154, 0.1); }
+
+.auth-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.auth-hint-center { text-align: center; }
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+@media (max-width: 600px) {
+  .auth-signature { display: none; }
+  .auth-wrap { padding-top: 64px; }
+  .auth-card { padding: 24px 18px; }
+}

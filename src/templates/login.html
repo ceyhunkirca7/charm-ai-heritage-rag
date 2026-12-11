@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="tr" class="auth-html">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHaRM-AI — Giriş</title>
+  <meta name="description" content="CHaRM-AI: Kültürel miras ve afet risk yönetimi konularında uzmanlaşmış yapay zeka asistanı." />
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/auth.css?v=1" />
+  <!-- No third-party scripts on this page: nothing else can read the password fields -->
+</head>
+<body class="auth-page">
+
+  <div class="auth-signature">
+    Yildiz Technical University<br>Computer Engineering Dept.<br>
+    <strong>Ceyhun Kırca</strong>
+  </div>
+
+  <div class="auth-topbar">
+    <button id="auth-lang-btn" class="auth-lang-btn" type="button" aria-label="Dili değiştir / Change language">English</button>
+  </div>
+
+  <main class="auth-wrap">
+    <div class="auth-card">
+
+      <div class="auth-brand">
+        <img src="/static/logo.png" class="auth-logo" alt="CHaRM-AI logo" />
+        <h1 class="charm-title">CHaRM-AI</h1>
+        <p class="charm-subtitle">Cultural Heritage and Risk Management</p>
+      </div>
+
+      {% if expired %}
+      <p class="auth-notice" data-i18n="session_expired">Oturumunuzun süresi doldu. Lütfen tekrar giriş yapın.</p>
+      {% endif %}
+
+      {% if registration_open %}
+      <div class="auth-tabs" role="tablist">
+        <button type="button" id="tab-login" class="auth-tab active" role="tab" aria-selected="true" aria-controls="login-form" data-i18n="sign_in">Giriş Yap</button>
+        <button type="button" id="tab-register" class="auth-tab" role="tab" aria-selected="false" aria-controls="register-form" data-i18n="sign_up">Kayıt Ol</button>
+      </div>
+      {% endif %}
+
+      <form id="login-form" class="auth-form" novalidate>
+        <label class="auth-field">
+          <span data-i18n="username">Kullanıcı adı</span>
+          <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required />
+        </label>
+        <label class="auth-field">
+          <span data-i18n="password">Şifre</span>
+          <input type="password" name="password" autocomplete="current-password" maxlength="256" required />
+        </label>
+        <button type="submit" class="auth-submit" data-i18n="sign_in">Giriş Yap</button>
+      </form>
+
+      {% if registration_open %}
+      <form id="register-form" class="auth-form" hidden novalidate>
+        <label class="auth-field">
+          <span data-i18n="username">Kullanıcı adı</span>
+          <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required />
+        </label>
+        <label class="auth-field">
+          <span data-i18n="password">Şifre</span>
+          <input type="password" name="password" autocomplete="new-password" maxlength="256" required />
+        </label>
+        <label class="auth-field">
+          <span data-i18n="password_again">Şifre (tekrar)</span>
+          <input type="password" name="password_again" autocomplete="new-password" maxlength="256" required />
+        </label>
+        <p class="auth-hint" data-i18n="register_hint">Kullanıcı adı 3-32 karakter olabilir (harf, rakam, nokta, alt çizgi, tire). Şifre en az 8 karakter olmalı.</p>
+        <button type="submit" class="auth-submit" data-i18n="create_account">Hesap Oluştur</button>
+      </form>
+      {% endif %}
+
+      <p id="auth-error" class="auth-error" role="alert" hidden></p>
+
+      {% if guests_open %}
+      <div class="auth-divider"><span data-i18n="or">veya</span></div>
+      <button type="button" id="guest-btn" class="auth-guest-btn" data-i18n="continue_as_guest">Misafir olarak devam et</button>
+      <p class="auth-hint auth-hint-center" data-i18n="guest_hint">Hesap gerekmez. Misafir oturumu 24 saat sürer; süre dolduğunda ya da çıkış yaptığınızda oturum ve yüklediğiniz belgeler silinir.</p>
+      {% endif %}
+
+    </div>
+  </main>
+
+  <script src="/static/login.js?v=1"></script>
+</body>
+</html>

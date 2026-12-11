@@ -1,10 +1,13 @@
 import os
 import re
+from typing import List, Dict, Any
+# Keep this import first. langchain_text_splitters loads sentence-transformers and, through it,
+# pyarrow. On Windows the whole process crashes (access violation) if pyarrow is loaded after the
+# 'cryptography' package, which pdfplumber and pypdf load (seen with pyarrow 24, cryptography 46).
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 import pdfplumber
 import pypdf
 from docx import Document as DocxDocument
-from typing import List, Dict, Any
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 class DocumentProcessor:
     """
