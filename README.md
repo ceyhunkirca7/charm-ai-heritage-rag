@@ -107,8 +107,6 @@ At least one provider is needed; with both, the free quotas add up. Requests go 
 
 **Cloudflare setup:** in the Cloudflare dashboard open *Workers AI* → *Use REST API*, create a token with the *Workers AI* template, and copy the token and the account ID shown on the same page into `.env`. Cloudflare does not use Workers AI prompts for training.
 
-**Checking the keys:** `python scripts/check_llm_providers.py` sends one short question to every entry of the chain and prints whether it answered and how fast.
-
 ---
 
 ## 📂 Building the Database
@@ -269,8 +267,7 @@ The unit tests use small fakes and temporary databases: no models, API keys or n
 ├── src/                          # Application (Flask web UI + RAG pipeline)
 │   ├── app.py                    # Web server / API entry point
 │   ├── auth.py                   # Accounts (admin, user, guest) and password hashing
-│   ├── web_auth.py               # Sign-in, sign-up, guest sessions and per-route access rules
-│   ├── rate_limit.py             # Limits on sign-in attempts, sign-ups, guest sessions and link downloads
+│   ├── web_auth.py               # Sign-in, sign-up, guest sessions, attempt limits and per-route access rules
 │   ├── workspaces.py             # Users' and guests' own documents: uploads, limits, clean-up
 │   ├── ingest_queue.py           # The background worker that processes uploaded documents
 │   ├── link_download.py          # Safe downloads of documents from links (no local/private addresses)
@@ -289,14 +286,10 @@ The unit tests use small fakes and temporary databases: no models, API keys or n
 │   └── results/                  # Experiment outputs (git-ignored)
 ├── scripts/                      # Maintenance utilities (run from the project root)
 │   ├── build_keyword_index.py    # Builds the keyword index from an existing ChromaDB
-│   ├── check_llm_providers.py    # Sends a test question to every configured LLM provider
 │   ├── download_chroma_db.py     # Downloads the prebuilt ChromaDB from Hugging Face
-│   ├── find_missing_documents.py # Finds documents that are not in the database yet
-│   ├── manage_users.py           # Creates and manages accounts (the only way to create admins)
-│   ├── rebuild_processed_log.py  # Rebuilds processed_files.log from the database
-│   └── keyword_frequency.py      # Keyword frequency analysis over the PDF collection
+│   └── manage_users.py           # Creates and manages accounts (the only way to create admins)
 ├── tests/                        # Unit tests
-├── docs/                         # Report, poster, presentation, design & setup guide
+├── docs/                         # Report, poster, presentation and UI design
 ├── requirements.txt              # Python dependencies (pinned)
 └── README.md
 ```

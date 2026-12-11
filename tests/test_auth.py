@@ -1,5 +1,5 @@
 """
-Tests for accounts (src/auth.py), attempt limits (src/rate_limit.py) and the account
+Tests for accounts (src/auth.py), attempt limits (src/web_auth.py) and the account
 command-line script (scripts/manage_users.py).
 
 Every test uses its own temporary database and a fake clock. Password hashing is switched
@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import auth
 import workspaces
-from rate_limit import SlidingWindowLimiter
+from web_auth import SlidingWindowLimiter
 from workspace_fakes import default_limits
 
 DAY = 24 * 3600

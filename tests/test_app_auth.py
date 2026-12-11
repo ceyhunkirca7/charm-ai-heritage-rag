@@ -1,6 +1,7 @@
 """
 Tests for sign-in, sign-up, guest sessions and access rules in the web app
-(src/web_auth.py and the routes in src/app.py).
+(src/web_auth.py and the routes in src/app.py), and for the /api/chat answer stream
+(rag_engine.ask_stream is replaced with a fake).
 
 Each test uses its own temporary account database and a fake clock; no models, document
 database or network are used.
@@ -394,6 +395,61 @@ class CrossSiteTests(AppTestCase):
         response = self.client.post("/api/auth/login", json={"username": "admin1", "password": "admin-pass-1"},
                                     headers={"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"})
         self.assertEqual(response.status_code, 200)
+
+
+def fake_result(pieces, sources=None):
+    return {"answer_stream": iter(pieces), "sources": [], "structured_sources": sources or [],
+            "context": "", "rewritten_query": None}
+
+
+class ChatStreamTests(AppTestCase):
+    """/api/chat sends the answer as Server-Sent Events; here an admin asks the main database."""
+
+    def setUp(self):
+        super().setUp()
+        self.login("admin1", "admin-pass-1")
+        self.calls = []
+
+    def post(self, result, **body):
+        def fake_ask_stream(message, model=None, history=None, workspace=None):
+            self.calls.append({"message": message, "model": model, "history": history})
+            self.assertIsNone(workspace)
+            return result
+        with mock.patch.object(rag_engine, "ask_stream", fake_ask_stream):
+            response = self.client.post("/api/chat", json=body)
+            events = [json.loads(line[len("data: "):])
+                      for line in response.get_data(as_text=True).splitlines() if line.startswith("data: ")]
+        return response, events
+
+    def test_tokens_then_sources_then_done(self):
+        sources = [{"name": "goreme_2014.pdf", "page": "4"}]
+        response, events = self.post(fake_result(["The main", " threats", " are"], sources), message="threats?")
+        self.assertEqual(response.mimetype, "text/event-stream")
+        self.assertEqual([e["type"] for e in events], ["token", "token", "token", "sources", "done"])
+        self.assertEqual("".join(e["content"] for e in events if e["type"] == "token"), "The main threats are")
+        self.assertEqual(events[3]["content"], sources)
+
+    def test_model_and_history_are_passed_on(self):
+        history = [{"question": "q1", "answer": "a1"}]
+        self.post(fake_result(["ok"]), message="  follow-up?  ", model="openai/gpt-oss-120b", history=history)
+        self.assertEqual(self.calls, [{"message": "follow-up?", "model": "openai/gpt-oss-120b", "history": history}])
+
+    def test_error_in_the_middle_of_the_answer(self):
+        def broken_stream():
+            yield "partial"
+            raise RuntimeError("Groq connection lost")
+        result = fake_result([])
+        result["answer_stream"] = broken_stream()
+        _, events = self.post(result, message="threats?")
+        self.assertEqual([e["type"] for e in events], ["token", "error"])
+        self.assertEqual(events[1]["content"], "Groq connection lost")
+
+    def test_empty_message_is_rejected(self):
+        response, _ = self.post(fake_result(["unused"]), message="   ")
+        self.assertEqual(response.status_code, 400)
+        with mock.patch.object(rag_engine, "ask_stream", side_effect=AssertionError("must not run")):
+            self.assertEqual(self.client.post("/api/chat", data="not json").status_code, 400)
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

@@ -166,16 +166,6 @@ def _load_processed():
         return set(line.strip() for line in f if line.strip())
 
 
-# ── RAG engine ────────────────────────────────────────────────────────────────
-_rag_ready = False
-
-def init_rag():
-    global _rag_ready
-    if not _rag_ready:
-        from rag_engine import ask
-        _rag_ready = True
-
-
 # ═══════════════════════════════════════════════════════════════════
 # ROUTES
 # ═══════════════════════════════════════════════════════════════════

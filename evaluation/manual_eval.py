@@ -65,7 +65,7 @@ You must output ONLY a raw JSON object with no markdown formatting or backticks.
 def main():
     print("=" * 60)
     print("BLIND EVALUATION STARTING")
-    from rag_engine import ask, LLM_MODEL, TOP_K, SCORE_THRESHOLD, USE_RERANKER, INITIAL_TOP_K
+    from rag_engine import LLM_MODEL, TOP_K, SCORE_THRESHOLD, USE_RERANKER, INITIAL_TOP_K
     print("=" * 60)
 
     # Find the RAGAS file matching the current model, K value and threshold

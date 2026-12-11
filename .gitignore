@@ -5,7 +5,6 @@ keyword_index/
 data/
 /datasets/
 results/
-missing_documents/
 *.pdf
 *.docx
 
@@ -24,15 +23,9 @@ __pycache__/
 *.pyd
 .pytest_cache/
 
-# PyInstaller output
-build/
-dist/
-*.spec
-
 # System / editor files
 .DS_Store
 Thumbs.db
-.gemini/
 .vscode/
 .idea/
 
@@ -48,4 +41,3 @@ Thumbs.db
 # Tracked despite the general rules above
 !evaluation/datasets/*.xlsx
 !evaluation/datasets/*.json
-!docs/**/*.txt

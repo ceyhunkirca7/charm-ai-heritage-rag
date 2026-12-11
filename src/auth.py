@@ -26,7 +26,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # project root
 
-ROLES = ("admin", "user", "guest")
 ACCOUNT_ROLES = ("admin", "user")   # roles that have a password
 
 GUEST_LIFETIME = 24 * 3600          # seconds a guest account lives

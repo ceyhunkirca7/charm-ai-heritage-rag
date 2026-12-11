@@ -79,7 +79,6 @@ const i18n = {
     ws_welcome_title: "Kendi belgelerinizle başlayın",
     ws_welcome_btn: "Belge Yükle",
     dynamic: {
-      voice_not_supported: "Tarayıcınız sesli girişi desteklemiyor (Chrome/Edge kullanın)",
       upload_failed: "Yükleme başarısız",
       files_uploaded: "dosya yüklendi, işleme başladı.",
       processing: "İşleniyor...",
@@ -99,7 +98,6 @@ const i18n = {
       delete_all_title: "Tüm sohbetleri sil",
       all_deleted: "Tüm sohbetler silindi.",
       restore: "Geri Al",
-      delete_permanently: "Kalıcı Sil",
       restored_success: "Sohbet başarıyla geri yüklendi!",
       no_archived_chats: "Arşivlenmiş sohbet bulunmuyor.",
       delete_doc_title: "Dosyayı Sil",
@@ -247,7 +245,6 @@ const i18n = {
     ws_welcome_title: "Start with your own documents",
     ws_welcome_btn: "Upload documents",
     dynamic: {
-      voice_not_supported: "Your browser does not support voice input (use Chrome/Edge)",
       upload_failed: "Upload failed",
       files_uploaded: "file(s) uploaded, processing started.",
       processing: "Processing...",
@@ -267,7 +264,6 @@ const i18n = {
       delete_all_title: "Delete all chats",
       all_deleted: "All chats deleted.",
       restore: "Restore",
-      delete_permanently: "Delete",
       restored_success: "Chat restored successfully!",
       no_archived_chats: "No archived chats found.",
       delete_doc_title: "Delete File",
