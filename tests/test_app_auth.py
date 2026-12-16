@@ -1,6 +1,7 @@
 """
 Tests for sign-in, sign-up, guest sessions and access rules in the web app
-(src/web_auth.py and the routes in src/app.py).
+(src/web_auth.py and the routes in src/app.py), and for the /api/chat answer stream
+(rag_engine.ask_stream is replaced with a fake).
 
 Each test uses its own temporary account database and a fake clock; no models, document
 database or network are used.
@@ -9,6 +10,7 @@ Run from the project root:
     python -m unittest discover -s tests -v
 """
 import os
+import re
 import sys
 import json
 import tempfile
@@ -28,6 +30,8 @@ import web_auth
 import workspaces
 import app as web_app
 from workspace_fakes import FakeLinkDownloader, make_manager
+
+STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "static")
 
 DAY = 24 * 3600
 
@@ -131,6 +135,35 @@ class AnonymousAccessTests(AppTestCase):
         response = self.client.get("/login")
         self.assertEqual(response.headers["X-Frame-Options"], "DENY")
         self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(response.headers["Content-Security-Policy"], web_app.CONTENT_SECURITY_POLICY)
+        self.assertNotIn("Strict-Transport-Security", response.headers)  # plain HTTP while developing
+
+    def test_static_files_are_checked_on_every_use(self):
+        response = self.client.get("/static/vendor/lucide.min.js")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-cache")
+        self.assertNotIn("Content-Security-Policy", response.headers)  # pages only
+        response.close()
+
+    def test_privacy_notice_and_terms_are_public_in_both_languages(self):
+        turkish = self.client.get("/legal")
+        english = self.client.get("/legal?lang=en")
+        self.assertEqual((turkish.status_code, english.status_code), (200, 200))
+        turkish, english = turkish.get_data(as_text=True), english.get_data(as_text=True)
+        self.assertIn("Aydınlatma Metni", turkish)
+        self.assertIn("Kullanım Şartları", turkish)
+        self.assertIn("Privacy Notice", english)
+        self.assertIn("Terms of Use", english)
+        for html in (turkish, english):
+            self.assertIn('id="privacy"', html)
+            self.assertIn('id="terms"', html)
+            self.assertIn("Cloudflare", html)  # the providers that receive the questions are named
+        self.assertIn('href="/legal#terms"', self.client.get("/login").get_data(as_text=True))
+
+    def test_sites_served_over_https_keep_browsers_on_https(self):
+        with mock.patch.dict(self.app.config, {"SESSION_COOKIE_SECURE": True}):
+            response = self.client.get("/login")
+        self.assertEqual(response.headers["Strict-Transport-Security"], "max-age=31536000")
 
 
 class SignInTests(AppTestCase):
@@ -193,7 +226,16 @@ class SignInTests(AppTestCase):
 
 class SignUpTests(AppTestCase):
     def register(self, username, password, **extra):
-        return self.client.post("/api/auth/register", json={"username": username, "password": password, **extra})
+        body = {"username": username, "password": password, "accept_terms": True, **extra}
+        return self.client.post("/api/auth/register", json=body)
+
+    def test_sign_up_needs_the_terms_accepted(self):
+        for accepted in (False, "yes", None):
+            with self.subTest(accept_terms=accepted):
+                self.assertError(self.register("zeynep", "zeynep-pass-1", accept_terms=accepted), 400, "terms_not_accepted")
+        response = self.client.post("/api/auth/register", json={"username": "zeynep", "password": "zeynep-pass-1"})
+        self.assertError(response, 400, "terms_not_accepted")
+        self.assertIsNone(self.store.get_by_username("zeynep"))
 
     def test_sign_up_creates_a_user_and_signs_in(self):
         response = self.register("zeynep", "zeynep-pass-1")
@@ -320,6 +362,34 @@ class RoleAccessTests(AppTestCase):
             self.login_guest()
             self.assertError(self.client.post("/api/chat", json={"message": "threats?"}), 409, "no_documents")
 
+    def test_pages_run_only_scripts_of_this_site(self):
+        """The Content-Security-Policy blocks inline scripts and other sites' files: pages must need neither."""
+        pages = {"login": self.client.get("/login"), "legal": self.client.get("/legal")}
+        for name, (username, password) in {"admin": ("admin1", "admin-pass-1"), "user": ("user1", "user-pass-1")}.items():
+            client = self.app.test_client()
+            self.login(username, password, client=client)
+            pages[name] = client.get("/")
+        guest = self.app.test_client()
+        self.login_guest(client=guest)
+        pages["guest"] = guest.get("/")
+        for name, response in pages.items():
+            html = response.get_data(as_text=True)
+            with self.subTest(page=name):
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["Content-Security-Policy"], web_app.CONTENT_SECURITY_POLICY)
+                for tag in re.findall(r"<script\b[^>]*>", html):
+                    self.assertTrue("src=\"/static/" in tag or 'type="application/json"' in tag, tag)
+                self.assertIsNone(re.search(r"\son[a-z]+=", html))  # no onclick="..." and the like
+                self.assertIsNone(re.search(r"src=\"(https?:)?//|<link[^>]*href=\"(https?:)?//", html))
+        for path in sorted(os.listdir(STATIC_DIR)):
+            if path.endswith((".js", ".css")):
+                with open(os.path.join(STATIC_DIR, path), encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+                with self.subTest(file=path):
+                    self.assertIsNone(re.search(r"\son[a-z]+=[\"']", text))
+                    self.assertNotIn("googleapis", text)
+                    self.assertNotIn("unpkg.com", text)
+
     def test_main_page_knows_the_role_and_holds_no_secrets(self):
         for username, password, role in (("admin1", "admin-pass-1", "admin"), ("user1", "user-pass-1", "user")):
             client = self.app.test_client()
@@ -394,6 +464,61 @@ class CrossSiteTests(AppTestCase):
         response = self.client.post("/api/auth/login", json={"username": "admin1", "password": "admin-pass-1"},
                                     headers={"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"})
         self.assertEqual(response.status_code, 200)
+
+
+def fake_result(pieces, sources=None):
+    return {"answer_stream": iter(pieces), "sources": [], "structured_sources": sources or [],
+            "context": "", "rewritten_query": None}
+
+
+class ChatStreamTests(AppTestCase):
+    """/api/chat sends the answer as Server-Sent Events; here an admin asks the main database."""
+
+    def setUp(self):
+        super().setUp()
+        self.login("admin1", "admin-pass-1")
+        self.calls = []
+
+    def post(self, result, **body):
+        def fake_ask_stream(message, model=None, history=None, workspace=None):
+            self.calls.append({"message": message, "model": model, "history": history})
+            self.assertIsNone(workspace)
+            return result
+        with mock.patch.object(rag_engine, "ask_stream", fake_ask_stream):
+            response = self.client.post("/api/chat", json=body)
+            events = [json.loads(line[len("data: "):])
+                      for line in response.get_data(as_text=True).splitlines() if line.startswith("data: ")]
+        return response, events
+
+    def test_tokens_then_sources_then_done(self):
+        sources = [{"name": "goreme_2014.pdf", "page": "4"}]
+        response, events = self.post(fake_result(["The main", " threats", " are"], sources), message="threats?")
+        self.assertEqual(response.mimetype, "text/event-stream")
+        self.assertEqual([e["type"] for e in events], ["token", "token", "token", "sources", "done"])
+        self.assertEqual("".join(e["content"] for e in events if e["type"] == "token"), "The main threats are")
+        self.assertEqual(events[3]["content"], sources)
+
+    def test_model_and_history_are_passed_on(self):
+        history = [{"question": "q1", "answer": "a1"}]
+        self.post(fake_result(["ok"]), message="  follow-up?  ", model="openai/gpt-oss-120b", history=history)
+        self.assertEqual(self.calls, [{"message": "follow-up?", "model": "openai/gpt-oss-120b", "history": history}])
+
+    def test_error_in_the_middle_of_the_answer(self):
+        def broken_stream():
+            yield "partial"
+            raise RuntimeError("Groq connection lost")
+        result = fake_result([])
+        result["answer_stream"] = broken_stream()
+        _, events = self.post(result, message="threats?")
+        self.assertEqual([e["type"] for e in events], ["token", "error"])
+        self.assertEqual(events[1]["content"], "Groq connection lost")
+
+    def test_empty_message_is_rejected(self):
+        response, _ = self.post(fake_result(["unused"]), message="   ")
+        self.assertEqual(response.status_code, 400)
+        with mock.patch.object(rag_engine, "ask_stream", side_effect=AssertionError("must not run")):
+            self.assertEqual(self.client.post("/api/chat", data="not json").status_code, 400)
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

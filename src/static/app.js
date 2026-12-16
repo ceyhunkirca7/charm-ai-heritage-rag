@@ -61,6 +61,7 @@ const i18n = {
     upload_url_btn: "Linkten Yükle",
     upload_warning: "Bu işlem normal bir dosya yüklemesi değildir. Dosyalar yapay zeka için yüzlerce parçaya (chunk) bölünür ve matematiksel vektörleri hesaplanır. Dosya boyutuna göre uzun sürebilir.",
     logout: "Çıkış Yap",
+    legal: "Gizlilik ve Kullanım Şartları",
     // Belgelerim (kullanıcı ve misafirin kendi belgeleri)
     my_documents: "Belgelerim",
     note_ws: "Bu yapay zeka yalnızca sizin yüklediğiniz belgelerden cevap verir. Belgelerinizi soldaki «Belgelerim» menüsünden yönetebilirsiniz.",
@@ -79,7 +80,6 @@ const i18n = {
     ws_welcome_title: "Kendi belgelerinizle başlayın",
     ws_welcome_btn: "Belge Yükle",
     dynamic: {
-      voice_not_supported: "Tarayıcınız sesli girişi desteklemiyor (Chrome/Edge kullanın)",
       upload_failed: "Yükleme başarısız",
       files_uploaded: "dosya yüklendi, işleme başladı.",
       processing: "İşleniyor...",
@@ -99,7 +99,6 @@ const i18n = {
       delete_all_title: "Tüm sohbetleri sil",
       all_deleted: "Tüm sohbetler silindi.",
       restore: "Geri Al",
-      delete_permanently: "Kalıcı Sil",
       restored_success: "Sohbet başarıyla geri yüklendi!",
       no_archived_chats: "Arşivlenmiş sohbet bulunmuyor.",
       delete_doc_title: "Dosyayı Sil",
@@ -229,6 +228,7 @@ const i18n = {
     upload_url_btn: "Upload from Link",
     upload_warning: "This is not a regular file upload. Documents are split into hundreds of chunks and mathematical vectors are calculated. This process may take a while depending on file size.",
     logout: "Log Out",
+    legal: "Privacy and Terms of Use",
     // My Documents (a user's or guest's own documents)
     my_documents: "My Documents",
     note_ws: "This AI answers only from the documents you upload. Manage them from «My Documents» on the left.",
@@ -247,7 +247,6 @@ const i18n = {
     ws_welcome_title: "Start with your own documents",
     ws_welcome_btn: "Upload documents",
     dynamic: {
-      voice_not_supported: "Your browser does not support voice input (use Chrome/Edge)",
       upload_failed: "Upload failed",
       files_uploaded: "file(s) uploaded, processing started.",
       processing: "Processing...",
@@ -267,7 +266,6 @@ const i18n = {
       delete_all_title: "Delete all chats",
       all_deleted: "All chats deleted.",
       restore: "Restore",
-      delete_permanently: "Delete",
       restored_success: "Chat restored successfully!",
       no_archived_chats: "No archived chats found.",
       delete_doc_title: "Delete File",
@@ -369,6 +367,9 @@ function applyLanguage(lang) {
 
   // Kullanıcı menüsündeki rol yazısı da dile bağlı
   renderUserBadge();
+
+  // The privacy notice and terms open in the same language
+  document.querySelectorAll('a[href*="/legal"]').forEach(a => { a.search = lang === 'en' ? '?lang=en' : ''; });
 
   // Kendi metnini çizen diğer parçalar (ör. workspace.js) dil değişince yeniden çizer
   document.dispatchEvent(new CustomEvent('charm:language', { detail: lang }));
@@ -504,20 +505,26 @@ function renderConvList(filter = '') {
       <span class="conv-title">${escHtml(conv.title)}</span>
       <span class="conv-time">${age}</span>
       <div class="conv-options">
-        <button class="conv-opt-btn" aria-label="Seçenekler" onclick="event.stopPropagation(); toggleConvMenu('${conv.id}')">
+        <button class="conv-opt-btn" aria-label="Seçenekler" data-action="menu">
           <i data-lucide="more-horizontal"></i>
         </button>
         <div class="conv-menu" id="menu-${conv.id}" hidden>
-          <button onclick="event.stopPropagation(); archiveConversation('${conv.id}')">
+          <button data-action="archive">
             <i data-lucide="archive"></i> ${i18n[currentLang].archive}
           </button>
-          <button class="delete-btn" onclick="event.stopPropagation(); deleteConversation('${conv.id}')">
+          <button class="delete-btn" data-action="delete">
             <i data-lucide="trash-2"></i> ${i18n[currentLang].delete}
           </button>
         </div>
       </div>
     `;
 
+    // Listeners, not inline onclick handlers: the Content-Security-Policy blocks inline scripts
+    const actions = { menu: toggleConvMenu, archive: archiveConversation, delete: deleteConversation };
+    li.querySelectorAll('[data-action]').forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      actions[btn.dataset.action](conv.id);
+    }));
     li.addEventListener('click', () => openConversation(conv.id));
     convList.appendChild(li);
   });
@@ -2099,3 +2106,6 @@ document.getElementById('cfg-reranker-model').addEventListener('change', (e) => 
   if (window._updateThresholdUI) window._updateThresholdUI(e.target.value !== 'none', true);
   scheduleConfigSave();
 });
+
+// Icons of the page's own markup (icons added later are drawn where they are added)
+if (window.lucide) lucide.createIcons();

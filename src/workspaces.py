@@ -59,7 +59,6 @@ CHUNK_SIZE = 1000                # same splitting as the main database
 CHUNK_OVERLAP = 150
 INGEST_BATCH_SIZE = 50           # chunks stored per step; a cancelled document stops after its current step
 
-STATUSES = ("queued", "processing", "ready", "failed")
 DELETE_JOB_KEY = "delete-workspace"
 COLLECTION_PREFIX = "ws_"
 

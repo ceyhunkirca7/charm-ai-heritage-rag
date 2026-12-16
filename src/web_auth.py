@@ -10,13 +10,14 @@ changed password or role, or an expired guest is signed out at once.
 """
 import math
 import os
+import threading
 import time
+from collections import deque
 from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, g, jsonify, redirect, render_template, request, session, url_for
 
 import auth
-from rate_limit import SlidingWindowLimiter
 
 LINK_DOWNLOADS_PER_HOUR = 20          # documents an account may add from links in an hour
 ANYONE = "anyone"                     # no sign-in needed
@@ -64,6 +65,61 @@ def init_app(app, store):
 
     app.register_blueprint(bp)
     app.before_request(_check_access)
+
+
+# ── Attempt limits ─────────────────────────────────────────────────────────────
+# Counted in memory, so they start from zero when the app restarts; enough for the single
+# server process the app runs as.
+# Above this many keys, keys whose events have all expired are dropped
+_MAX_KEYS = 10_000
+
+
+class SlidingWindowLimiter:
+    """Allows at most `limit` events per `window` seconds for each key (for example an IP address)."""
+
+    def __init__(self, limit, window, clock=time.time):
+        self.limit = limit
+        self.window = window
+        self.clock = clock
+        self._events = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, key, now):
+        """Events of key still inside the window; drops the key when none are left."""
+        events = self._events.get(key)
+        if events is None:
+            return None
+        while events and events[0] <= now - self.window:
+            events.popleft()
+        if not events:
+            del self._events[key]
+            return None
+        return events
+
+    def retry_after(self, key):
+        """Seconds until key may have another event; 0 when it may have one now."""
+        now = self.clock()
+        with self._lock:
+            events = self._recent(key, now)
+            if events is None or len(events) < self.limit:
+                return 0
+            return max(1, math.ceil(events[0] + self.window - now))
+
+    def hit(self, key):
+        """Records one event for key."""
+        now = self.clock()
+        with self._lock:
+            self._recent(key, now)
+            # maxlen keeps memory bounded even if hit() is called while the key is blocked
+            self._events.setdefault(key, deque(maxlen=self.limit)).append(now)
+            if len(self._events) > _MAX_KEYS:
+                for other in list(self._events):
+                    self._recent(other, now)
+
+    def reset(self, key):
+        """Forgets the events of key (for example after a successful sign-in)."""
+        with self._lock:
+            self._events.pop(key, None)
 
 
 def reset_limits(app, clock=time.time):
@@ -228,6 +284,13 @@ def login_page():
     )
 
 
+@bp.route("/legal")
+@allow(ANYONE)
+def legal_page():
+    """Privacy notice (KVKK) and terms of use, in Turkish, or in English with ?lang=en."""
+    return render_template("legal.html", lang="en" if request.args.get("lang") == "en" else "tr")
+
+
 @bp.route("/api/auth/login", methods=["POST"])
 @allow(ANYONE)
 def login():
@@ -262,6 +325,9 @@ def register():
     username, password = _credentials()
     if username is None:
         return error(400, "missing_fields", "Enter a username and a password.")
+    # The account's created_at is when the terms of use were accepted (/legal)
+    if (request.get_json(silent=True) or {}).get("accept_terms") is not True:
+        return error(400, "terms_not_accepted", "Accept the terms of use to sign up.")
 
     ip = _client_ip()
     limiter = _limits()["register"]

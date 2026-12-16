@@ -6,7 +6,7 @@
   <title>CHaRM-AI — Giriş</title>
   <meta name="description" content="CHaRM-AI: Kültürel miras ve afet risk yönetimi konularında uzmanlaşmış yapay zeka asistanı." />
   <link rel="stylesheet" href="/static/style.css" />
-  <link rel="stylesheet" href="/static/auth.css?v=1" />
+  <link rel="stylesheet" href="/static/auth.css?v=2" />
   <!-- No third-party scripts on this page: nothing else can read the password fields -->
 </head>
 <body class="auth-page">
@@ -67,6 +67,10 @@
           <input type="password" name="password_again" autocomplete="new-password" maxlength="256" required />
         </label>
         <p class="auth-hint" data-i18n="register_hint">Kullanıcı adı 3-32 karakter olabilir (harf, rakam, nokta, alt çizgi, tire). Şifre en az 8 karakter olmalı.</p>
+        <label class="auth-check">
+          <input type="checkbox" name="accept_terms" required />
+          <span data-i18n="accept_terms">Kullanım Şartları'nı kabul ediyorum ve Aydınlatma Metni'ni okudum.</span>
+        </label>
         <button type="submit" class="auth-submit" data-i18n="create_account">Hesap Oluştur</button>
       </form>
       {% endif %}
@@ -76,12 +80,18 @@
       {% if guests_open %}
       <div class="auth-divider"><span data-i18n="or">veya</span></div>
       <button type="button" id="guest-btn" class="auth-guest-btn" data-i18n="continue_as_guest">Misafir olarak devam et</button>
-      <p class="auth-hint auth-hint-center" data-i18n="guest_hint">Hesap gerekmez. Misafir oturumu 24 saat sürer; süre dolduğunda ya da çıkış yaptığınızda oturum ve yüklediğiniz belgeler silinir.</p>
+      <p class="auth-hint auth-hint-center" data-i18n="guest_hint">Hesap gerekmez. Misafir oturumu 24 saat sürer; süre dolduğunda ya da çıkış yaptığınızda oturum ve yüklediğiniz belgeler silinir. Devam ederek Kullanım Şartları'nı kabul etmiş olursunuz.</p>
       {% endif %}
+
+      <p class="auth-hint auth-hint-center auth-legal-links">
+        <a href="/legal#privacy" target="_blank" rel="noopener" data-i18n="privacy_notice">Aydınlatma Metni</a>
+        ·
+        <a href="/legal#terms" target="_blank" rel="noopener" data-i18n="terms_of_use">Kullanım Şartları</a>
+      </p>
 
     </div>
   </main>
 
-  <script src="/static/login.js?v=1"></script>
+  <script src="/static/login.js?v=2"></script>
 </body>
 </html>

@@ -1,0 +1,42 @@
+# CHaRM-AI on the server: the app, and Caddy in front of it serving the site over HTTPS.
+# Start or update with: docker compose up -d --build   (see README, Deployment)
+# The databases, documents and accounts stay in the folders next to this file; they are never
+# copied into the image.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true                      # passes the stop signal on (otherwise stopping waits 10 s)
+    env_file: .env                  # API keys and settings
+    environment:
+      APP_HOST: 0.0.0.0             # reachable from Caddy only: no port of the app is published
+      SESSION_COOKIE_SECURE: "true" # the site is served over HTTPS
+      TRUSTED_PROXY_COUNT: "1"      # Caddy is the one proxy in front of the app
+      USER_DATA_DIR: /app/user_data
+    volumes:
+      - ./chroma_db:/app/chroma_db
+      - ./keyword_index:/app/keyword_index
+      - ./data:/app/data
+      - ./processed_files.log:/app/processed_files.log
+      - ./user_data:/app/user_data
+      - models:/home/app/.cache/huggingface   # the embedding model, downloaded once
+    logging:                        # the app's log is kept to 3 x 10 MB, oldest lines deleted first
+      options: { max-size: 10m, max-file: "3" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    # Gets a free HTTPS certificate for DOMAIN (set in .env), renews it, and redirects HTTP to HTTPS
+    command: caddy reverse-proxy --from ${DOMAIN:?Set DOMAIN in .env} --to app:5000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"               # HTTP/3
+    volumes:
+      - caddy-data:/data            # the certificates
+    depends_on:
+      - app
+
+volumes:
+  models:
+  caddy-data:

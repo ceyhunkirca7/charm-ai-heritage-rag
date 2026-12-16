@@ -6,12 +6,12 @@
   <title>CHaRM-AI — Cultural Heritage and Risk Management</title>
   <meta name="description" content="CHaRM-AI: Kültürel miras ve afet risk yönetimi konularında uzmanlaşmış yapay zeka asistanı." />
   <link rel="stylesheet" href="/static/style.css" />
-  <link rel="stylesheet" href="/static/auth.css?v=1" />
+  <link rel="stylesheet" href="/static/auth.css?v=2" />
   {% if user.role != 'admin' %}
   <link rel="stylesheet" href="/static/workspace.css?v=2" />
   {% endif %}
-  <!-- Lucide ikonları (CDN) -->
-  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <!-- Lucide icons, served from this site (static/vendor, ISC license) -->
+  <script src="/static/vendor/lucide.min.js?v=1.93.0"></script>
 </head>
 <body class="role-{{ user.role }}">
 
@@ -149,6 +149,9 @@
             <i data-lucide="trash-2"></i> <span data-i18n="delete_all_chats">Tüm Sohbetleri Sil</span>
           </button>
           <div class="dropdown-divider"></div>
+          <a class="dropdown-item" href="/legal" target="_blank" rel="noopener">
+            <i data-lucide="file-text"></i> <span data-i18n="legal">Gizlilik ve Kullanım Şartları</span>
+          </a>
           <button class="dropdown-item" id="dm-logout">
             <i data-lucide="log-out"></i> <span data-i18n="logout">Çıkış Yap</span>
           </button>
@@ -644,11 +647,10 @@
 
   <!-- Signed-in account (id, name, role, guest expiry) for app.js; never contains secrets -->
   <script id="charm-user" type="application/json">{{ user | tojson }}</script>
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
   {% if user.role != 'admin' %}
   <script src="/static/workspace.js?v=2"></script>
   {% endif %}
-  <script>lucide.createIcons();</script>
 
 </body>
 </html>

@@ -19,7 +19,10 @@
       register_hint: 'Kullanıcı adı 3-32 karakter olabilir (harf, rakam, nokta, alt çizgi, tire). Şifre en az 8 karakter olmalı.',
       or: 'veya',
       continue_as_guest: 'Misafir olarak devam et',
-      guest_hint: 'Hesap gerekmez. Misafir oturumu 24 saat sürer; süre dolduğunda ya da çıkış yaptığınızda oturum ve yüklediğiniz belgeler silinir.',
+      guest_hint: 'Hesap gerekmez. Misafir oturumu 24 saat sürer; süre dolduğunda ya da çıkış yaptığınızda oturum ve yüklediğiniz belgeler silinir. Devam ederek Kullanım Şartları\'nı kabul etmiş olursunuz.',
+      accept_terms: 'Kullanım Şartları\'nı kabul ediyorum ve Aydınlatma Metni\'ni okudum.',
+      privacy_notice: 'Aydınlatma Metni',
+      terms_of_use: 'Kullanım Şartları',
       session_expired: 'Oturumunuzun süresi doldu. Lütfen tekrar giriş yapın.',
       please_wait: 'Lütfen bekleyin...',
       errors: {
@@ -31,6 +34,7 @@
         weak_password: 'Şifre en az 8 karakter olmalı ve kullanıcı adıyla aynı olmamalı.',
         password_too_long: 'Şifre en fazla 256 karakter olabilir.',
         password_mismatch: 'Şifreler eşleşmiyor.',
+        terms_not_accepted: 'Kayıt olmak için Kullanım Şartları\'nı kabul edin.',
         username_taken: 'Bu kullanıcı adı alınmış.',
         registration_closed: 'Yeni kayıtlar şu an kapalı. Hesap için yöneticiye başvurun.',
         guests_closed: 'Misafir girişi şu an kapalı.',
@@ -49,7 +53,10 @@
       register_hint: 'Usernames are 3-32 characters (letters, digits, dot, underscore, hyphen). Passwords need at least 8 characters.',
       or: 'or',
       continue_as_guest: 'Continue as guest',
-      guest_hint: 'No account needed. A guest session lasts 24 hours; when it ends or you log out, the session and the documents you uploaded are deleted.',
+      guest_hint: 'No account needed. A guest session lasts 24 hours; when it ends or you log out, the session and the documents you uploaded are deleted. By continuing you accept the Terms of Use.',
+      accept_terms: 'I accept the Terms of Use and have read the Privacy Notice.',
+      privacy_notice: 'Privacy Notice',
+      terms_of_use: 'Terms of Use',
       session_expired: 'Your session has expired. Please sign in again.',
       please_wait: 'Please wait...',
       errors: {
@@ -61,6 +68,7 @@
         weak_password: 'Passwords need at least 8 characters and must differ from the username.',
         password_too_long: 'Passwords can be at most 256 characters.',
         password_mismatch: 'The passwords do not match.',
+        terms_not_accepted: 'Accept the Terms of Use to sign up.',
         username_taken: 'This username is already taken.',
         registration_closed: 'Sign-up is closed right now. Ask an administrator for an account.',
         guests_closed: 'Guest access is turned off right now.',
@@ -94,6 +102,8 @@
     });
     // The button names the other language, so it is clear what it switches to
     langBtn.textContent = next === 'tr' ? 'English' : 'Türkçe';
+    // The privacy notice and terms open in the same language
+    document.querySelectorAll('a[href*="/legal"]').forEach(a => { a.search = next === 'en' ? '?lang=en' : ''; });
     if (lastError) showError(lastError);
   }
 
@@ -207,7 +217,13 @@
         registerForm.elements.password_again.focus();
         return;
       }
-      submit('/api/auth/register', { username, password });
+      const acceptTerms = registerForm.elements.accept_terms.checked;
+      if (!acceptTerms) {
+        showError({ code: 'terms_not_accepted' });
+        registerForm.elements.accept_terms.focus();
+        return;
+      }
+      submit('/api/auth/register', { username, password, accept_terms: acceptTerms });
     });
   }
 

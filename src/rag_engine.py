@@ -284,14 +284,15 @@ def _rewrite_follow_up(query: str, history, llm) -> str:
     if (not rewritten or "\n" in rewritten
             or rewritten.casefold() == query.casefold()
             or len(rewritten) > len(query) + MAX_REWRITE_GROWTH):  # looks like an answer, not a question
-        print(f"[memory] Rejected rewrite {reply[:120]!r}, using the original question")
+        # Logs never contain the users' questions (see the privacy notice): only what happened
+        print("[memory] Rejected the rewrite, using the original question")
         return None
     # A useful rewrite brings back something from the conversation (a site name, topic, year...).
     # One that only adds filler words ("the", "please") would not change the search results.
     if not set(extract_terms(rewritten)) - set(extract_terms(query)):
-        print(f"[memory] Rewrite {rewritten!r} adds no new search terms, using the original question")
+        print("[memory] The rewrite adds no new search terms, using the original question")
         return None
-    print(f"[memory] {query!r} -> {rewritten!r}")
+    print("[memory] Follow-up question rewritten")
     return rewritten
 
 

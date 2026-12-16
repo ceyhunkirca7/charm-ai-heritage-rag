@@ -45,8 +45,8 @@ question ──► (follow-up?) rewrite into a standalone question        gpt-os
 
 **1. Clone the repository:**
 ```bash
-git clone https://github.com/ceyhunkirca7/INSTITUTION-SPECIFIC_LLM-BASED_INTELLIGENT_QA_SYSTEM.git
-cd INSTITUTION-SPECIFIC_LLM-BASED_INTELLIGENT_QA_SYSTEM
+git clone https://github.com/ceyhunkirca7/charm-ai-heritage-rag.git
+cd charm-ai-heritage-rag
 ```
 
 **2. Create a virtual environment and install the dependencies:**
@@ -106,8 +106,6 @@ At least one provider is needed; with both, the free quotas add up. Requests go 
 - Do not rotate several free accounts of the same provider to get around its limits: Groq's acceptable use policy forbids it, and limits are counted per organization, not per API key.
 
 **Cloudflare setup:** in the Cloudflare dashboard open *Workers AI* → *Use REST API*, create a token with the *Workers AI* template, and copy the token and the account ID shown on the same page into `.env`. Cloudflare does not use Workers AI prompts for training.
-
-**Checking the keys:** `python scripts/check_llm_providers.py` sends one short question to every entry of the chain and prints whether it answered and how fast.
 
 ---
 
@@ -169,9 +167,12 @@ Open `http://127.0.0.1:5000` and sign in. The models are loaded when the first q
 - The session is a signed cookie that page scripts cannot read (HttpOnly, SameSite=Lax). It is signed with `SECRET_KEY`, or with a key generated into `user_data/.secret_key` on the first start. Changing an account's password or role, or deleting it, signs it out at once.
 - After 5 wrong passwords for one username from one address (or 20 from one address in total), sign-in is blocked for 15 minutes. Each address can create 5 accounts and 20 guest sessions per hour.
 - Requests that change something are refused when another website sends them (Origin check), and the pages cannot be shown inside other sites' frames.
+- The pages load scripts, styles, fonts and images only from the site itself: the Lucide icons and the Inter font are served from `src/static/vendor/`, and a Content-Security-Policy blocks inline scripts and other sites' files. Over HTTPS, browsers are also told to stay on HTTPS (HSTS).
 - Every route states which roles may use it; a route without that statement is refused for everyone.
 - Each account's chat history is kept separately in the browser. Chats saved before accounts existed move to the first admin who signs in on that browser.
 - `user_data/` is git-ignored. Never commit or share it: the key in it can sign in as anyone, and it holds the users' uploaded documents.
+
+**Privacy notice and terms of use:** `/legal` shows the privacy notice (KVKK aydınlatma metni) and the terms of use in Turkish or English (`src/templates/legal.html`); the sign-in page and the user menu link to it. Signing up needs the terms accepted (the account's creation time records when); continuing as a guest accepts them too. The questions never go into the server's log. When the app changes what it stores or where it sends data, update the texts as well.
 
 ### 📄 Own documents (users and guests)
 Users and guests upload PDF/DOCX files, or add one from a link, under **My Documents** in the sidebar. Each file is split into chunks and embedded in the background; the list shows its state (waiting, processing with a percentage, ready, or failed with the reason). Questions are answered from the account's ready documents only, and source links open the uploaded file at the cited page. Until a document is ready, questions are refused with an explanation.
@@ -232,6 +233,48 @@ The unit tests use small fakes and temporary databases: no models, API keys or n
 
 ---
 
+## 🐳 Deployment on a server (Docker)
+
+`docker-compose.yml` runs the app behind [Caddy](https://caddyserver.com/), which gets and renews the HTTPS certificate by itself. The image holds only the code: the databases, documents and accounts stay in folders next to `docker-compose.yml`. The steps are written for Ubuntu 24.04 on x86-64 with at least 16 GB RAM, as root, and need a domain name.
+
+**1. On the server: install Docker and get the code**
+```bash
+apt update && apt install -y git docker.io docker-compose-v2 docker-buildx
+git clone https://github.com/ceyhunkirca7/charm-ai-heritage-rag.git charm-ai
+```
+
+**2. On your computer: copy the databases, the documents and `.env`** (stop the app first; run it in the project folder):
+```powershell
+scp -C -r chroma_db keyword_index data processed_files.log .env root@SERVER_IP:charm-ai/
+```
+This is about 23 GB, so it can take hours on a home connection. If it breaks off, run it again.
+
+**3. On the server: add the domain and give the folders to the app**
+```bash
+cd charm-ai
+printf '\nDOMAIN=qa.example.org\n' >> .env     # your domain name
+mkdir -p chroma_db keyword_index data user_data && touch processed_files.log
+chown -R 1000:1000 chroma_db keyword_index data user_data processed_files.log
+```
+The app runs as user id 1000 in its container, so these must belong to it. Before the first start, point the domain's DNS A record to the server's IP address, so that Caddy can get the certificate.
+
+**4. Start, and create the admin account**
+```bash
+docker compose up -d --build
+docker compose exec app python scripts/manage_users.py add-admin <username>
+```
+Then open `https://<your domain>`. The first build takes a few minutes, and the first question downloads the embedding model (about 4.3 GB, kept in a Docker volume).
+
+`docker-compose.yml` sets `APP_HOST`, `SESSION_COOKIE_SECURE`, `TRUSTED_PROXY_COUNT` and `USER_DATA_DIR` itself; all other settings come from `.env`. Only Caddy's ports 80 and 443 are open: the app cannot be reached from outside directly.
+
+**Later**
+- Logs: `docker compose logs -f app`
+- Update to the latest code: `git pull && docker compose up -d --build`
+- Stop: `docker compose down` (the folders and the downloaded model are kept)
+- Back up `user_data/` regularly: it holds the accounts, the session key and the users' own documents.
+
+---
+
 ## ⚙️ Configuration
 
 **In the web UI (RAG Settings menu), applied immediately:**
@@ -258,7 +301,7 @@ The unit tests use small fakes and temporary databases: no models, API keys or n
 - **RAGAS on current versions.** With the pinned packages, `evaluate_ragas.py` currently fails at import (`langchain_community.chat_models.vertexai`). The `gpt-4o-mini` judge it uses is scheduled to be retired by OpenAI in January 2027.
 - **One server process.** The upload queue lives inside the web app and Chroma is not safe to use from several processes, so run the app as a single process (with threads, as `python src/app.py` does), not with several workers. For the same reason `manage_users.py` never touches the vector databases.
 - **Disk space of deleted documents.** On Windows, Chroma keeps the vector files of a deleted account's collection until the app is restarted; they are removed at the next start.
-- **Link downloads keep the request open.** The browser waits while the server downloads a link (up to 2 minutes, 10 for the admin). Behind a reverse proxy, allow requests to `/api/my-documents/link` and `/api/upload-url` at least that long (nginx: `proxy_read_timeout`). Link downloads connect directly and ignore the machine's proxy settings.
+- **Link downloads keep the request open.** The browser waits while the server downloads a link (up to 2 minutes, 10 for the admin). Behind a reverse proxy, allow requests to `/api/my-documents/link` and `/api/upload-url` at least that long (nginx: `proxy_read_timeout`; Caddy, used by the Docker setup, has no such limit). Link downloads connect directly and ignore the machine's proxy settings.
 - **PDF reader import order.** On Windows, loading `pyarrow` after the `cryptography` package crashes the Python process (seen with pyarrow 24 and cryptography 46), so `document_processor.py` imports the text splitter, which loads `pyarrow`, before the PDF readers. Keep that order.
 
 ---
@@ -269,8 +312,7 @@ The unit tests use small fakes and temporary databases: no models, API keys or n
 ├── src/                          # Application (Flask web UI + RAG pipeline)
 │   ├── app.py                    # Web server / API entry point
 │   ├── auth.py                   # Accounts (admin, user, guest) and password hashing
-│   ├── web_auth.py               # Sign-in, sign-up, guest sessions and per-route access rules
-│   ├── rate_limit.py             # Limits on sign-in attempts, sign-ups, guest sessions and link downloads
+│   ├── web_auth.py               # Sign-in, sign-up, guest sessions, attempt limits and per-route access rules
 │   ├── workspaces.py             # Users' and guests' own documents: uploads, limits, clean-up
 │   ├── ingest_queue.py           # The background worker that processes uploaded documents
 │   ├── link_download.py          # Safe downloads of documents from links (no local/private addresses)
@@ -281,7 +323,8 @@ The unit tests use small fakes and temporary databases: no models, API keys or n
 │   ├── document_processor.py     # PDF/DOCX parsing (pdfplumber, pypdf, python-docx) and chunking
 │   ├── ingest.py                 # CLI ingestion of data/ into the databases
 │   ├── static/                   # Frontend JS/CSS/images (workspace.js/.css: My Documents)
-│   └── templates/                # HTML templates
+│   │   └── vendor/               # Lucide icons and Inter font, served from the site (with their licenses)
+│   └── templates/                # HTML templates (legal.html: privacy notice and terms of use)
 ├── evaluation/                   # RAG evaluation
 │   ├── evaluate_ragas.py         # RAGAS automated evaluation
 │   ├── manual_eval.py            # Blind LLM-judge evaluation
@@ -289,14 +332,12 @@ The unit tests use small fakes and temporary databases: no models, API keys or n
 │   └── results/                  # Experiment outputs (git-ignored)
 ├── scripts/                      # Maintenance utilities (run from the project root)
 │   ├── build_keyword_index.py    # Builds the keyword index from an existing ChromaDB
-│   ├── check_llm_providers.py    # Sends a test question to every configured LLM provider
 │   ├── download_chroma_db.py     # Downloads the prebuilt ChromaDB from Hugging Face
-│   ├── find_missing_documents.py # Finds documents that are not in the database yet
-│   ├── manage_users.py           # Creates and manages accounts (the only way to create admins)
-│   ├── rebuild_processed_log.py  # Rebuilds processed_files.log from the database
-│   └── keyword_frequency.py      # Keyword frequency analysis over the PDF collection
+│   └── manage_users.py           # Creates and manages accounts (the only way to create admins)
 ├── tests/                        # Unit tests
-├── docs/                         # Report, poster, presentation, design & setup guide
+├── docs/                         # Report, poster, presentation and UI design
+├── Dockerfile                    # Image of the web app (see Deployment)
+├── docker-compose.yml            # The app behind Caddy (HTTPS) on a server
 ├── requirements.txt              # Python dependencies (pinned)
 └── README.md
 ```

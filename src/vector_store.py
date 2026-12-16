@@ -1,4 +1,3 @@
-import os
 import threading
 from contextlib import contextmanager
 
@@ -231,18 +230,6 @@ class VectorStore:
         except Exception as e:
             print(f"Error during search: {e}")
             return {}
-
-    def semantic_search(self, query: str, top_k: int = 5) -> Dict[str, Any]:
-        """
-        Searches the vector space for the query and returns the 'N' most relevant
-        chunks using cosine similarity, together with their metadata (page, PDF name).
-        """
-        try:
-            query_embedding = self.embed_query(query)
-        except Exception as e:
-            print(f"Error during search: {e}")
-            return {}
-        return self.search_by_embedding(query_embedding, top_k=top_k)
 
     def _fetch_embeddings(self, ids: List[str]) -> Dict[str, Any]:
         """Stored embeddings by chunk ID; chunks missing from the vector index are left out."""

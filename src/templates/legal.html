@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+{# Privacy notice (KVKK aydınlatma metni) and terms of use, in Turkish or English (?lang=en).
+   Keep both languages and both texts in step with what the app really does. #}
+{% set contact = "ceyhun2003.ckr@gmail.com" %}
+<html lang="{{ lang }}" class="auth-html">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  {% if lang == "en" %}
+  <title>CHaRM-AI — Privacy Notice and Terms of Use</title>
+  {% else %}
+  <title>CHaRM-AI — Aydınlatma Metni ve Kullanım Şartları</title>
+  {% endif %}
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/auth.css?v=2" />
+</head>
+<body class="auth-page">
+
+  <div class="auth-topbar">
+    {% if lang == "en" %}
+    <a class="auth-lang-btn" href="/legal">Türkçe</a>
+    {% else %}
+    <a class="auth-lang-btn" href="/legal?lang=en">English</a>
+    {% endif %}
+  </div>
+
+  <main class="auth-wrap">
+    <article class="auth-card legal-card">
+    {% if lang == "en" %}
+
+      <h1 id="privacy">Privacy Notice</h1>
+      <p class="legal-updated">Last updated: 16 December 2026</p>
+      <p>CHaRM-AI is a question answering system on cultural heritage and disaster risk management documents, developed as a graduation project at the Department of Computer Engineering, Yildiz Technical University. This notice explains, as required by Article 10 of the Turkish Personal Data Protection Law No. 6698 (KVKK), how your personal data is processed when you use it.</p>
+
+      <h2>1. Data controller</h2>
+      <p>Ceyhun Kırca (graduation project, Department of Computer Engineering, Yildiz Technical University). Contact: <a href="mailto:{{ contact }}">{{ contact }}</a></p>
+
+      <h2>2. What is processed, and why</h2>
+      <ul>
+        <li><strong>Account:</strong> your username, a one-way hash of your password (the password itself is never stored), the account type, and when it was created and last used: to create your account and sign you in. Guest sessions get a generated username.</li>
+        <li><strong>Session cookie:</strong> one necessary cookie (<code>charm_session</code>) that keeps you signed in. No advertising or analytics cookies are used.</li>
+        <li><strong>IP address:</strong> kept in the server's memory for at most an hour to limit sign-in, sign-up and guest attempts, and written to the server log when an account is created or a sign-in fails, to protect against abuse.</li>
+        <li><strong>Questions:</strong> your question and the last few messages of the same chat are processed to produce the answer. Your chat history is not stored on the server: it stays in your browser, where you can delete it.</li>
+        <li><strong>Your documents:</strong> files you upload or add from a link in My Documents, their text and the search data made from it are stored on the server to answer your questions from them. They are not shown to other users.</li>
+        <li><strong>Technical logs:</strong> errors and events of the server, which do not contain your questions.</li>
+      </ul>
+
+      <h2>3. How the data is collected, and the legal basis</h2>
+      <p>The data is collected electronically through the forms, the cookie and the server when you use the site. Account, question and document data are processed because they are needed to provide the service (KVKK Article 5(2)(c), performance of a contract); IP addresses and security logs for the legitimate interest of keeping the service safe (Article 5(2)(f)).</p>
+
+      <h2>4. Who receives the data</h2>
+      <ul>
+        <li><strong>Answer generation, abroad:</strong> your question, your last messages and the document passages related to it (including passages from your own documents) are sent to the AI providers Cloudflare (Workers AI) and Groq, based in the USA, which produce the answer. This is a transfer of personal data abroad, so please do not put personal data in your questions or documents.</li>
+        <li><strong>Hosting:</strong> the server is in a data centre of Contabo GmbH in Germany, where the data is stored.</li>
+        <li><strong>Documents from links:</strong> the server downloads the file, so the website of the link sees the server's address, not yours.</li>
+      </ul>
+      <p>Apart from this, your data is not shared, sold, or used for advertising or analytics, except where a competent authority requires it by law.</p>
+
+      <h2>5. How long it is kept</h2>
+      <ul>
+        <li>Accounts and their documents: until you ask for the account to be deleted. You can delete your documents at any time in My Documents; their files and search data are deleted with them.</li>
+        <li>Guest sessions: the account and its documents are deleted after 24 hours or when you log out.</li>
+        <li>IP addresses for attempt limits: at most an hour, in memory only.</li>
+        <li>Server logs: limited in size; the oldest entries are deleted first.</li>
+      </ul>
+
+      <h2>6. Your rights</h2>
+      <p>Under Article 11 of KVKK you may ask whether your personal data is processed and for information about it; learn the purpose of the processing and whether the data is used for it; know the third parties in Turkey or abroad that receive it; ask for incomplete or wrong data to be corrected, and for data to be deleted or destroyed, and for these to be passed on to those third parties; object to a result against you that comes only from automated analysis; and claim compensation for damage caused by unlawful processing. Send your request, including a request to delete your account, to <a href="mailto:{{ contact }}">{{ contact }}</a> with your username; it will be answered within 30 days at the latest.</p>
+
+      <hr />
+
+      <h1 id="terms">Terms of Use</h1>
+      <p class="legal-updated">Last updated: 16 December 2026</p>
+      <p>By signing up or continuing as a guest you accept these terms.</p>
+      <ol>
+        <li><strong>The service.</strong> CHaRM-AI is a free graduation project for education and research. It is provided as it is, with no promise that it works without interruptions or errors, and it may be changed, paused or closed without notice.</li>
+        <li><strong>Answers.</strong> Answers are generated by AI from documents and may be incomplete, wrong or out of date. Check important information in the sources given. Answers are not professional, legal or safety advice: do not rely on them alone for disaster or emergency decisions.</li>
+        <li><strong>Your account.</strong> Do not share your password; you are responsible for what is done with your account. Usage limits and storage quotas apply.</li>
+        <li><strong>Your documents.</strong> Upload only documents you have the right to upload and use. Do not upload illegal content, other people's personal data or sensitive personal data (health data, ID numbers and the like). Your documents are used only to answer your own questions; the related passages are sent to the AI providers to produce the answer (Privacy Notice, section 4). Only publicly available documents may be added from links.</li>
+        <li><strong>Not allowed.</strong> Querying the system heavily with automated tools, trying to get around the limits or the security measures, using someone else's account, harming the system, or security testing without permission. In these cases the account may be closed without warning and its documents deleted.</li>
+        <li><strong>Rights in the documents.</strong> The documents of the main database belong to their owners (UNESCO and other publishers); answers cite them as sources.</li>
+        <li><strong>Liability.</strong> As far as the law allows, no liability is accepted for damage arising from using, or not being able to use, the service. Keep your own copies of important documents.</li>
+        <li><strong>Changes.</strong> These terms may be updated; the current version is always on this page.</li>
+        <li><strong>Law.</strong> The laws of the Republic of Türkiye apply.</li>
+      </ol>
+      <p>Contact: <a href="mailto:{{ contact }}">{{ contact }}</a></p>
+      <p><a href="/">Back to CHaRM-AI</a></p>
+
+    {% else %}
+
+      <h1 id="privacy">Kişisel Verilerin Korunması Aydınlatma Metni</h1>
+      <p class="legal-updated">Son güncelleme: 16 Aralık 2026</p>
+      <p>CHaRM-AI, Yıldız Teknik Üniversitesi Bilgisayar Mühendisliği Bölümü'nde bitirme projesi olarak geliştirilen, kültürel miras ve afet risk yönetimi belgeleri üzerine bir soru-cevap sistemidir. Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu'nun ("KVKK") 10. maddesi uyarınca, sistemi kullanırken kişisel verilerinizin nasıl işlendiğini açıklar.</p>
+
+      <h2>1. Veri sorumlusu</h2>
+      <p>Ceyhun Kırca (Yıldız Teknik Üniversitesi Bilgisayar Mühendisliği Bölümü bitirme projesi). İletişim: <a href="mailto:{{ contact }}">{{ contact }}</a></p>
+
+      <h2>2. İşlenen veriler ve işleme amaçları</h2>
+      <ul>
+        <li><strong>Hesap bilgileri:</strong> kullanıcı adınız, şifrenizin geri çevrilemeyen özeti (şifrenin kendisi hiçbir zaman saklanmaz), hesap türü, hesabın oluşturulma ve son kullanılma zamanı. Amaç: hesabınızı oluşturmak ve giriş yapmanızı sağlamak. Misafir oturumlarına kullanıcı adı otomatik verilir.</li>
+        <li><strong>Oturum çerezi:</strong> girişinizi hatırlayan tek bir zorunlu çerez (<code>charm_session</code>). Reklam veya analiz çerezi kullanılmaz.</li>
+        <li><strong>IP adresi:</strong> giriş, kayıt ve misafir denemelerini sınırlamak için sunucu belleğinde en fazla bir saat tutulur; kötüye kullanıma karşı, hesap açıldığında veya giriş başarısız olduğunda sunucu kaydına yazılır.</li>
+        <li><strong>Sorular:</strong> sorduğunuz soru ve aynı sohbetteki son birkaç mesaj, yanıt üretmek için işlenir. Sohbet geçmişiniz sunucuda saklanmaz; yalnızca tarayıcınızda tutulur ve oradan silebilirsiniz.</li>
+        <li><strong>Belgeleriniz:</strong> Belgelerim bölümüne yüklediğiniz veya linkten eklediğiniz dosyalar, bunların metinleri ve metinlerden üretilen arama verileri, sorularınızı bu belgelerden yanıtlamak için sunucuda saklanır. Başka kullanıcılara gösterilmez.</li>
+        <li><strong>Teknik kayıtlar:</strong> sunucunun hata ve çalışma kayıtları. Bu kayıtlar sorularınızı içermez.</li>
+      </ul>
+
+      <h2>3. Toplama yöntemi ve hukuki sebep</h2>
+      <p>Veriler, siteyi kullandığınızda formlar, çerez ve sunucu aracılığıyla elektronik ortamda toplanır. Hesap, soru ve belge verileri hizmetin sunulması için gerekli olduğundan KVKK m.5/2-(c) (bir sözleşmenin kurulması veya ifasıyla doğrudan ilgili olması), IP adresleri ve güvenlik kayıtları ise hizmetin güvenliğini sağlamaya yönelik meşru menfaat (m.5/2-(f)) hukuki sebebine dayanılarak işlenir.</p>
+
+      <h2>4. Verilerin aktarıldığı kişiler</h2>
+      <ul>
+        <li><strong>Yanıt üretimi (yurt dışı):</strong> sorunuz, son mesajlarınız ve sorunuzla ilgili belge parçaları (kendi belgelerinizden olanlar dahil), yanıtı üretmeleri için ABD merkezli yapay zeka sağlayıcıları Cloudflare (Workers AI) ve Groq'a gönderilir. Bu, kişisel verilerin yurt dışına aktarılması anlamına gelir; bu nedenle sorularınıza ve belgelerinize kişisel veri koymamanızı rica ederiz.</li>
+        <li><strong>Barındırma:</strong> sunucu, Contabo GmbH'nin Almanya'daki veri merkezindedir; veriler orada saklanır.</li>
+        <li><strong>Linkten eklenen belgeler:</strong> dosyayı sunucu indirir; linkin bulunduğu site sizin değil, sunucunun adresini görür.</li>
+      </ul>
+      <p>Bunlar dışında verileriniz kimseyle paylaşılmaz, satılmaz, reklam veya analiz amacıyla kullanılmaz. Yetkili kurumların kanuna dayanan talepleri saklıdır.</p>
+
+      <h2>5. Saklama süreleri</h2>
+      <ul>
+        <li>Kayıtlı hesaplar ve belgeleri: hesabın silinmesini isteyene kadar. Belgelerinizi Belgelerim bölümünden istediğiniz zaman silebilirsiniz; dosyası ve arama verileri de birlikte silinir.</li>
+        <li>Misafir oturumları: hesap ve belgeleri 24 saat sonra ya da çıkış yaptığınızda silinir.</li>
+        <li>Deneme sınırları için tutulan IP adresleri: yalnızca bellekte, en fazla bir saat.</li>
+        <li>Sunucu kayıtları: boyutu sınırlıdır; doldukça en eski kayıtlar silinir.</li>
+      </ul>
+
+      <h2>6. Haklarınız</h2>
+      <p>KVKK'nın 11. maddesi uyarınca; kişisel verilerinizin işlenip işlenmediğini öğrenme, işlenmişse buna ilişkin bilgi talep etme, işlenme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenme, yurt içinde veya yurt dışında aktarıldığı üçüncü kişileri bilme, eksik veya yanlış işlenmişse düzeltilmesini, silinmesini veya yok edilmesini ve bu işlemlerin aktarıldığı üçüncü kişilere bildirilmesini isteme, münhasıran otomatik sistemlerle analiz edilmesi sonucu aleyhinize bir sonuç ortaya çıkmasına itiraz etme ve kanuna aykırı işleme nedeniyle zarara uğramanız hâlinde zararın giderilmesini talep etme haklarına sahipsiniz. Hesabınızın silinmesi dahil taleplerinizi, kullanıcı adınızı belirterek <a href="mailto:{{ contact }}">{{ contact }}</a> adresine iletebilirsiniz; talepler en geç 30 gün içinde yanıtlanır.</p>
+
+      <hr />
+
+      <h1 id="terms">Kullanım Şartları</h1>
+      <p class="legal-updated">Son güncelleme: 16 Aralık 2026</p>
+      <p>Kayıt olarak veya misafir olarak devam ederek bu şartları kabul etmiş olursunuz.</p>
+      <ol>
+        <li><strong>Hizmet.</strong> CHaRM-AI, eğitim ve araştırma amaçlı, ücretsiz bir bitirme projesidir. Olduğu gibi sunulur; kesintisiz veya hatasız çalışacağı garanti edilmez; önceden haber verilmeden değiştirilebilir, durdurulabilir veya kapatılabilir.</li>
+        <li><strong>Yanıtlar.</strong> Yanıtlar belgelerden yapay zeka ile üretilir; eksik, hatalı veya güncelliğini yitirmiş bilgi içerebilir. Önemli bilgileri verilen kaynaklardan doğrulayın. Yanıtlar profesyonel, hukuki veya güvenlik tavsiyesi değildir; afet ve acil durum kararlarında tek başına bunlara dayanmayın.</li>
+        <li><strong>Hesabınız.</strong> Şifrenizi kimseyle paylaşmayın; hesabınızla yapılan işlemlerden siz sorumlusunuz. Kullanım sınırları ve depolama kotaları uygulanır.</li>
+        <li><strong>Belgeleriniz.</strong> Yalnızca yükleme ve kullanma hakkınız olan belgeleri yükleyin. Yasa dışı içerik, başkalarının kişisel verilerini veya özel nitelikli kişisel veri (sağlık bilgisi, kimlik numarası vb.) içeren belgeler yüklemeyin. Belgeleriniz yalnızca sizin sorularınızı yanıtlamak için kullanılır; ilgili parçalar yanıt üretilmesi için yapay zeka sağlayıcılarına gönderilir (Aydınlatma Metni, 4. madde). Linkten yalnızca herkese açık belgeler eklenebilir.</li>
+        <li><strong>Yasak kullanımlar.</strong> Sistemi otomatik araçlarla yoğun biçimde sorgulamak, sınırları veya güvenlik önlemlerini aşmaya çalışmak, başkasının hesabını kullanmak, sisteme zarar vermek ve izinsiz güvenlik testi yapmak yasaktır. Bu durumlarda hesap uyarı yapılmadan kapatılabilir ve belgeleri silinebilir.</li>
+        <li><strong>Belgelerdeki haklar.</strong> Ana veritabanındaki belgelerin hakları sahiplerine (UNESCO ve diğer yayıncılar) aittir; yanıtlar bu belgeleri kaynak olarak gösterir.</li>
+        <li><strong>Sorumluluk.</strong> Yürürlükteki mevzuatın izin verdiği ölçüde, hizmetin kullanılmasından veya kullanılamamasından doğan zararlardan sorumluluk kabul edilmez. Önemli belgelerinizin bir kopyasını kendinizde saklayın.</li>
+        <li><strong>Değişiklikler.</strong> Bu şartlar güncellenebilir; güncel hali her zaman bu sayfadadır.</li>
+        <li><strong>Uygulanacak hukuk.</strong> Türkiye Cumhuriyeti hukuku uygulanır.</li>
+      </ol>
+      <p>İletişim: <a href="mailto:{{ contact }}">{{ contact }}</a></p>
+      <p><a href="/">CHaRM-AI'ye dön</a></p>
+
+    {% endif %}
+    </article>
+  </main>
+
+</body>
+</html>

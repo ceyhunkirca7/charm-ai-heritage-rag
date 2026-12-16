@@ -1,0 +1,6 @@
+# Only the code goes into the image: the databases (tens of GB), documents, venv and .env stay out
+*
+!requirements.txt
+!src/
+!scripts/
+**/__pycache__

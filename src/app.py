@@ -10,6 +10,7 @@ import threading
 import time
 from flask import Flask, request, jsonify, render_template, Response, stream_with_context, send_from_directory, send_file
 from types import SimpleNamespace
+from waitress import serve
 from werkzeug.utils import secure_filename
 
 # Add the folder containing rag_engine.py to the import path
@@ -65,15 +66,30 @@ def _accounts_deleted(account_ids):
 app.config["WORKSPACES"] = workspaces.WorkspaceManager(auth.user_data_dir(), ingest, _account_role)
 app.config["ON_ACCOUNTS_DELETED"] = _accounts_deleted
 
+# Pages may load scripts, styles, fonts and images only from this site, and send requests only to it.
+# Inline scripts are blocked (so injected HTML cannot run code); inline style attributes are allowed.
+CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                           "img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; "
+                           "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
 @app.after_request
 def add_no_cache_headers(response):
-    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
-    response.headers['Pragma']        = 'no-cache'
-    response.headers['Expires']       = '0'
+    if request.path.startswith('/static/'):
+        # Kept by the browser, but checked with the server on every use (unchanged: a short 304)
+        response.headers['Cache-Control'] = 'no-cache'
+    else:
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        response.headers['Pragma']        = 'no-cache'
+        response.headers['Expires']       = '0'
+    if response.mimetype == 'text/html':  # pages only: a PDF must open in the browser's own viewer
+        response.headers['Content-Security-Policy'] = CONTENT_SECURITY_POLICY
     # Other sites may not show these pages in a frame (clickjacking) or make the browser guess file types
     response.headers['X-Frame-Options']        = 'DENY'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy']        = 'same-origin'
+    if app.config['SESSION_COOKIE_SECURE']:  # served over HTTPS: browsers must not fall back to HTTP
+        response.headers['Strict-Transport-Security'] = 'max-age=31536000'
     return response
 
 
@@ -164,16 +180,6 @@ def _load_processed():
         return set()
     with open(LOG_FILE, "r", encoding="utf-8") as f:
         return set(line.strip() for line in f if line.strip())
-
-
-# ── RAG engine ────────────────────────────────────────────────────────────────
-_rag_ready = False
-
-def init_rag():
-    global _rag_ready
-    if not _rag_ready:
-        from rag_engine import ask
-        _rag_ready = True
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -635,9 +641,16 @@ if __name__ == "__main__":
     users = app.config["USER_STORE"]
     if users.count_admins() == 0:
         print("  No admin account yet. Create one with:")
-        print("    .\\venv\\Scripts\\python.exe scripts/manage_users.py add-admin <name>")
+        print("    python scripts/manage_users.py add-admin <name>")
+        print("    (in Docker: docker compose exec app python scripts/manage_users.py add-admin <name>)")
 
-    # Listen on localhost only by default. On a server, put the app behind a reverse proxy
-    # with HTTPS (see README) instead of exposing it directly with APP_HOST=0.0.0.0.
+    # Listen on localhost only by default. On the server the app runs in Docker behind Caddy,
+    # which serves it over HTTPS (see README, Deployment), and APP_HOST=0.0.0.0 is set there.
     host = os.getenv("APP_HOST", "127.0.0.1")
-    app.run(debug=False, host=host, port=5000, threaded=True)
+    # waitress, a production web server (Flask's own one is for development only). One process
+    # with threads: the upload queue and Chroma must not be shared by several processes.
+    # Proxy headers are left to ProxyFix (TRUSTED_PROXY_COUNT): by default waitress removes them,
+    # and every visitor would seem to come from the proxy, sharing one set of sign-in limits.
+    serve(app, host=host, port=5000, threads=16,
+          max_request_body_size=app.config["MAX_CONTENT_LENGTH"],
+          clear_untrusted_proxy_headers=False)
