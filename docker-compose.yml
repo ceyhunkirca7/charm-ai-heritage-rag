@@ -26,13 +26,15 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
-    # Gets a free HTTPS certificate for DOMAIN (set in .env), renews it, and redirects HTTP to HTTPS
-    command: caddy reverse-proxy --from ${DOMAIN:?Set DOMAIN in .env} --to app:5000
+    # Serves DOMAIN (set in .env) over HTTPS and sends www.DOMAIN to it (see Caddyfile)
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"               # HTTP/3
     volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data            # the certificates
     depends_on:
       - app

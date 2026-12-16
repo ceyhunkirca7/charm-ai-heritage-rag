@@ -256,7 +256,7 @@ printf '\nDOMAIN=qa.example.org\n' >> .env     # your domain name
 mkdir -p chroma_db keyword_index data user_data && touch processed_files.log
 chown -R 1000:1000 chroma_db keyword_index data user_data processed_files.log
 ```
-The app runs as user id 1000 in its container, so these must belong to it. Before the first start, point the domain's DNS A record to the server's IP address, so that Caddy can get the certificate.
+The app runs as user id 1000 in its container, so these must belong to it. Before the first start, point the domain's DNS A records (the domain itself and `www`) to the server's IP address, so that Caddy can get the certificates; `www.<domain>` moves to the main address.
 
 **4. Start, and create the admin account**
 ```bash
@@ -338,6 +338,7 @@ Then open `https://<your domain>`. The first build takes a few minutes, and the 
 ├── docs/                         # Report, poster, presentation and UI design
 ├── Dockerfile                    # Image of the web app (see Deployment)
 ├── docker-compose.yml            # The app behind Caddy (HTTPS) on a server
+├── Caddyfile                     # Caddy: HTTPS for the domain, www moves to it
 ├── requirements.txt              # Python dependencies (pinned)
 └── README.md
 ```
