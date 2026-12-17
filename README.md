@@ -1,350 +1,168 @@
-# CHaRM-AI — RAG Question Answering for Cultural Heritage 🏛️
-charmai.com.tr
+# CHaRM-AI — Question Answering for Cultural Heritage and Risk Management 🏛️
 
-CHaRM-AI is a **Retrieval-Augmented Generation (RAG)** system for asking questions about a large collection of cultural heritage documents: UNESCO World Heritage nomination files, state of conservation and periodic reports, ICOMOS charters, and disaster risk management studies (about 2 million text chunks).
+CHaRM-AI answers questions about a large collection of cultural heritage documents: UNESCO World Heritage nomination files, state of conservation and periodic reports, ICOMOS charters and disaster risk management studies. That is about 11,000 documents, split into about 2 million text passages.
 
-Answers are generated only from the retrieved documents and cite their sources inline (`[Source 3, Page 11]`), with links to the original PDF pages.
+It is a **Retrieval-Augmented Generation (RAG)** system. For every question it first finds the most relevant passages in the documents, then lets a language model write the answer from those passages only. Each statement in the answer cites its source document and page (`[Source 3, Page 11]`), and the sources open the original PDF at that page.
 
-The stack:
-- **BAAI/bge-m3:** multilingual embeddings (English and Turkish questions).
-- **ChromaDB:** local vector search.
-- **SQLite FTS5:** keyword (BM25) search.
-- **BAAI/bge-reranker-v2-m3:** optional cross-encoder reranking.
-- **OpenAI gpt-oss-20b / gpt-oss-120b, served by Cloudflare Workers AI and Groq:** answer generation.
+**Live site:** https://charmai.com.tr · **Demo video:** https://www.youtube.com/watch?v=ZNL_4c0UVZw
 
-**Live site:** https://charmai.com.tr. Sign up, or continue as a guest, to ask questions about your own documents; the main document collection is open to admins only.
+Graduation project, Department of Computer Engineering, Yildiz Technical University.
 
-Demo presentation video: https://www.youtube.com/watch?v=ZNL_4c0UVZw
+---
 
-## 🚀 Features
-- **Web UI:** Flask-based chat interface (English / Turkish) with chat history, model selection, document management and RAG settings.
-- **Accounts:** Sign-in page with three roles: admins (created from the command line) work with the main document database, users sign up themselves, and guests get a 24-hour session in one click. See [Accounts and sign-in](#-accounts-and-sign-in).
-- **Own documents for users and guests:** Users and guests never see the main database. They upload their own PDF/DOCX files under **My Documents** and their questions are answered from those files only, with storage and processing limits per account. See [Own documents](#-own-documents-users-and-guests).
-- **Hybrid Retrieval:** Semantic search (bge-m3) is combined with keyword search (BM25) using Reciprocal Rank Fusion. Keyword search runs only when the question contains a year or a site/document name ("Göreme", "Burra Charter 1979"), where exact matching helps most; general questions use semantic search alone.
-- **Conversation Memory:** Follow-up questions that cannot be understood on their own ("what about the 2014 report?") are rewritten into standalone questions using the last turns of the chat. Standalone questions are never changed.
-- **Streaming Answers:** The answer appears in the chat while the LLM is still writing it (Server-Sent Events).
-- **Provider Fallback:** The same gpt-oss models are served by Cloudflare Workers AI and Groq, each with its own free quota. When one provider's limit is used up or it is down, the next one answers; a provider that hit its limit is skipped until the limit resets.
-- **Optional Reranker:** Switch between plain cosine similarity and cross-encoder reranking for higher context precision.
-- **Document Ingestion:** Upload `.pdf` / `.docx` files or paste a link to one in the UI (downloaded safely: links to local or private network addresses are refused); the documents are parsed, chunked, embedded and added to both indexes. Failed batches are rolled back and reported instead of being silently skipped. One background worker processes the uploads of all accounts in turns, and questions get the CPU before uploads.
-- **Year-Aware Filtering:** Questions such as "in the last 10 years" or "between 2010 and 2020" filter the sources by the year in their file name.
-- **Evaluation:** RAGAS metrics (faithfulness, answer relevancy, context precision) and a blind LLM-judge evaluation.
+## 🧩 System at a glance
+```text
+Browser ──HTTPS──► Caddy ──► Flask web app (waitress)
+                               ├── RAG engine ──► ChromaDB (vectors) + SQLite FTS5 (keywords)
+                               │                   bge-m3 embeddings, optional reranker (on CPU)
+                               ├── LLM providers ──► Cloudflare Workers AI / Groq (gpt-oss)
+                               ├── accounts and personal document workspaces (SQLite)
+                               └── ingestion worker: turns uploaded documents into searchable passages
+```
+Everything except answer generation runs on our own server: the documents, both search indexes and the embedding model. Only the question, the last few messages of the chat and the passages selected for it are sent to the language model.
+
+---
 
 ## 🔎 How a question is answered
 ```text
-question ──► (follow-up?) rewrite into a standalone question        gpt-oss-20b, only when needed
-        ──► semantic search (bge-m3 + ChromaDB)
-        ──► keyword search (BM25), only if the question has a name or a year
-        ──► fuse the rankings (Reciprocal Rank Fusion)
-        ──► reranker (optional) or cosine-similarity threshold
-        ──► top chunks as context ──► gpt-oss answer, streamed with inline citations
-                                       (Cloudflare 20b ─► Groq 20b ─► Groq 120b, first one available)
+question ──► follow-up? rewrite it into a standalone question          (gpt-oss-20b, only when needed)
+        ──► semantic search: bge-m3 embedding ──► ChromaDB
+        ──► keyword search: BM25 in SQLite FTS5                         (only if the question has a name or a year)
+        ──► merge both rankings (Reciprocal Rank Fusion)
+        ──► keep the best passages: similarity threshold, or reranker
+        ──► year filter                                                 (only for questions like "in the last 10 years")
+        ──► gpt-oss writes the answer from these passages, with citations, streamed to the browser
 ```
 
----
+**1. Understanding follow-up questions.** A question like "what about 2014?" means nothing without the chat before it. Such questions are rewritten into a standalone question ("What does the 2014 report on Göreme say?") by gpt-oss-20b, which sees the last 3 questions and answers. Questions that already make sense on their own are never changed. A rewrite is thrown away if it looks like an answer, or if it adds no new search terms (a site name, a year, a topic). The rewritten question is searched together with the original wording, which gets half the weight.
 
-## 🛠️ Installation
+**2. Semantic search.** The question is turned into a vector by **BAAI/bge-m3**, a multilingual embedding model, so Turkish and English questions both find the English documents. **ChromaDB** returns the passages whose vectors are closest in meaning (cosine similarity).
 
-**Requirements:** Python 3.13 (other recent 3.x versions may work), a [Groq API key](https://console.groq.com/) and/or a [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) account ID + API token (see [LLM providers](#-llm-providers-and-fallback)), and at least **16 GB RAM** for the full database (32 GB recommended; the vector index alone is about 7.5 GB).
+**3. Keyword search.** Embeddings capture meaning well but miss exact tokens: site names, years, document codes. When the question contains such a name or a year ("Göreme", "Burra Charter 1979"), the same passages are also searched in a **SQLite FTS5** full-text index ranked with **BM25**. The file names are indexed too, because they usually contain the site name and year. General questions skip this step, since it would not improve them. Very common words (found in more than 10% of passages) are left out of the keyword query, which keeps it to milliseconds.
 
-**1. Clone the repository:**
-```bash
-git clone https://github.com/ceyhunkirca7/charm-ai-heritage-rag.git
-cd charm-ai-heritage-rag
-```
+**4. Merging the rankings.** The two ranked lists are merged with **Reciprocal Rank Fusion**: each passage scores Σ weight / (60 + its rank in each list). A passage that ranks well in both lists rises to the top.
 
-**2. Create a virtual environment and install the dependencies:**
-```bash
-python -m venv venv
-# Windows
-venv\Scripts\activate
-# macOS / Linux
-source venv/bin/activate
+**5. Choosing the passages.** Two modes, switchable in the RAG settings:
+- **Default:** the best 15 passages, each with a cosine similarity of at least 0.50 to the question.
+- **Reranker:** 40 candidates are re-scored by a cross-encoder (**BAAI/bge-reranker-v2-m3**), which reads the question and the passage together. The best 15 with a score above -2.0 are kept. It is more precise but slower on CPU.
 
-pip install -r requirements.txt
-```
-*On Windows, if PowerShell refuses to run `Activate.ps1` (execution policy), skip activation and call the interpreter directly: `.\venv\Scripts\python.exe src/app.py`.*
+**6. Time filter.** Questions such as "in the last 10 years", "since 2015" or "between 2010 and 2020" keep only the passages whose document year (from the file name) falls in that range. Passages from documents without a year in their name are kept.
 
-**3. Create a `.env` file in the project root:**
-```env
-GROQ_API_KEY=your_groq_api_key_here
-CLOUDFLARE_ACCOUNT_ID=your_cloudflare_account_id
-CLOUDFLARE_API_TOKEN=your_workers_ai_api_token
+**7. Writing the answer.** The selected passages go to the language model, each with a header such as `[Source 3: <file>, Page 11]`. The instructions are to answer only from these passages, to cite them inline with exactly those numbers, and to say so when the documents do not cover the question. Temperature is 0, so answers do not drift. If no passage passes the threshold, the model is not called at all and the user is told that the documents do not cover the topic.
 
-# Optional
-OPENAI_API_KEY=your_openai_api_key_here   # only for the RAGAS evaluation
-HF_TOKEN=your_huggingface_token_here      # only for scripts/download_chroma_db.py
-LLM_MODEL=openai/gpt-oss-20b              # default answer model (or openai/gpt-oss-120b)
-LLM_REASONING_EFFORT=low                  # low | medium | high
-REWRITE_MODEL=openai/gpt-oss-20b          # model that rewrites follow-up questions
-LLM_FALLBACK_CHAIN=cloudflare:openai/gpt-oss-20b,groq:openai/gpt-oss-20b,groq:openai/gpt-oss-120b
-APP_HOST=127.0.0.1                        # keep on localhost; on a server, put a reverse proxy with HTTPS in front
-SECRET_KEY=a_long_random_string           # signs the sign-in cookie; generated into user_data/ when not set
-ALLOW_REGISTRATION=true                   # sign-up on the sign-in page (false: only admins create accounts)
-ALLOW_GUESTS=true                         # "Continue as guest" button
-SESSION_COOKIE_SECURE=false               # true when the site is served over HTTPS
-TRUSTED_PROXY_COUNT=0                     # 1 behind one reverse proxy (e.g. nginx), so limits see real client addresses
-USER_DATA_DIR=user_data                   # where accounts and users' own documents are stored
-DOMAIN=qa.example.org                     # Docker deployment only: the site's domain name (see Deployment)
-QUOTA_USER_MB=1024                        # users' own documents: total size of their files
-QUOTA_USER_CHUNKS=150000                  #   ... and the chunks those files may be split into
-QUOTA_USER_FILE_MB=50                     #   ... and the largest single file
-QUOTA_GUEST_MB=100                        # the same for guests
-QUOTA_GUEST_CHUNKS=15000
-QUOTA_GUEST_FILE_MB=20
-```
+**8. Streaming and sources.** The answer appears word by word while the model is still writing it (Server-Sent Events). Below it, the sources are listed with their pages and links to the original PDF.
 
-The embedding model (bge-m3, about 4.3 GB) is downloaded from Hugging Face on the first question; the reranker model is downloaded only if the reranker is switched on.
+### 🔀 Language models and fallback
+Answers come from OpenAI's open-weight **gpt-oss-20b** and **gpt-oss-120b**, served by two providers, each with its own free quota. Requests go down a fallback chain, and the model selected in the interface is tried first:
 
-### 🔀 LLM providers and fallback
-At least one provider is needed; with both, the free quotas add up. Requests go down the fallback chain (`LLM_FALLBACK_CHAIN`, default below) and the model selected in the UI is tried first:
-
-| Order | Provider / model | Free quota (December 2026) |
+| Order | Provider / model | Free quota |
 |---|---|---|
-| 1 | Cloudflare Workers AI, gpt-oss-20b | 10,000 neurons per day, about 110 questions; resets at 00:00 UTC |
-| 2 | Groq, gpt-oss-20b | 8,000 tokens per minute, 200,000 per day: about 1 question per minute, 44 per day |
-| 3 | Groq, gpt-oss-120b | same limits as above, counted separately |
+| 1 | Cloudflare Workers AI, gpt-oss-20b | about 110 questions per day |
+| 2 | Groq, gpt-oss-20b | about 1 question per minute, 44 per day |
+| 3 | Groq, gpt-oss-120b | same, counted separately |
 
-- A provider that answers HTTP 429 (limit reached) is skipped until its limit resets: the provider's `retry-after` time, or 00:00 UTC for Cloudflare's daily allocation. Network errors and 5xx skip it for 30 seconds, a rejected API key for 10 minutes.
-- Switching happens only before the first word of an answer is shown; an answer that breaks off halfway is reported as an error.
-- Providers without credentials in `.env` are left out of the chain.
-- Do not rotate several free accounts of the same provider to get around its limits: Groq's acceptable use policy forbids it, and limits are counted per organization, not per API key.
-
-**Cloudflare setup:** in the Cloudflare dashboard open *Workers AI* → *Use REST API*, create a token with the *Workers AI* template, and copy the token and the account ID shown on the same page into `.env`. Cloudflare does not use Workers AI prompts for training.
+When a provider's limit is used up, it is down, or it rejects the key, the next one answers. A provider that hit its limit is skipped until the limit resets, so later questions do not wait for it. Switching happens only before the first word of an answer appears.
 
 ---
 
-## 📂 Building the Database
-
-The repository does not contain documents or databases. Choose one of these options.
-
-**Option A: Download the prebuilt database**
-```bash
-python scripts/download_chroma_db.py
+## 📥 How documents become searchable
+```text
+PDF / DOCX ──► text per page ──► clean ──► split into passages ──► bge-m3 vectors ──► ChromaDB
+                                                                └─────────────────────► keyword index
 ```
-This downloads the ChromaDB database from the Hugging Face dataset `ceyhunkirca7/chroma-db` into `chroma_db_download/`. An existing `chroma_db/` is never overwritten. It needs `HF_TOKEN` and access to the dataset. Rename the folder to `chroma_db/`, then build the keyword index (see below).
+1. **Reading:** PDFs are read page by page with **pdfplumber**, with **pypdf** as a fallback when pdfplumber finds no pages. Word files are read with **python-docx**. Page numbers are kept for the citations.
+2. **Cleaning:** repeated whitespace and broken characters left over from PDF extraction are removed.
+3. **Splitting:** the text is split into passages of up to 1,000 characters with a 150-character overlap, preferably at paragraph, line and sentence boundaries (LangChain `RecursiveCharacterTextSplitter`). The overlap keeps a sentence that crosses a boundary readable in both passages.
+4. **Indexing:** each passage is embedded with bge-m3 and stored in ChromaDB with its file name and page. The same passage goes into the keyword index. Every stored batch is checked, and a batch that failed is rolled back and reported instead of being silently skipped.
 
-**Option B: Ingest your own documents via the web UI**
-Start the app (see Usage) and use the **Database** menu to upload PDF/DOCX files or paste links to them.
-
-**Option C: Ingest your own documents via the terminal**
-Put the documents in a `data/` folder in the project root, then run:
-```bash
-python src/ingest.py
-```
-Processed files are recorded in `processed_files.log`. Files that fail are not recorded, so the next run retries them.
-
-**Keyword index for hybrid search**
-Documents added with options B and C go into the keyword index automatically. For a downloaded or older `chroma_db/`, build it once:
-```bash
-python scripts/build_keyword_index.py
-```
-This copies the chunk texts from ChromaDB into `keyword_index/keyword_index.sqlite3` (about 2.8 GB, no re-embedding; about 6 minutes for 2 million chunks). Until the index exists, the app uses semantic search only.
+Admins add documents in the **Database** menu, as files or as links. A single background worker processes the uploads of all accounts one at a time, taking turns between accounts, so one large upload does not hold everyone else back. Questions get the CPU before uploads.
 
 ---
 
-## 💡 Usage
-
-### 🌐 Web interface
-Create an admin account once (you are asked for the password at a hidden prompt):
-```bash
-python scripts/manage_users.py add-admin <username>
-```
-Then start the app:
-```bash
-python src/app.py
-```
-Open `http://127.0.0.1:5000` and sign in. The models are loaded when the first question is asked, so the first answer takes longer.
-
-### 🔐 Accounts and sign-in
+## 👥 Accounts and personal workspaces
 | | Admin | User | Guest |
 |---|---|---|---|
-| Created by | `scripts/manage_users.py` only | signing up on the sign-in page | "Continue as guest" (one click, no password) |
-| Main document database: questions, upload, delete, RAG settings | ✅ | ❌ | ❌ |
-| Own documents (My Documents): questions, upload, delete | — | ✅ 1 GB | ✅ 100 MB, deleted with the session |
-| Account kept | until deleted | until deleted | 24 hours, or until the guest logs out |
-| Sign-in lasts | 1 day | 30 days | 24 hours |
+| Created by | the command line only | signing up | "Continue as guest", one click |
+| Main document collection | ✅ questions, uploads, settings | ❌ | ❌ |
+| Own documents (My Documents) | — | ✅ up to 1 GB | ✅ up to 100 MB |
+| Account kept | until deleted | until deleted | 24 hours |
 
-**Managing accounts:** `python scripts/manage_users.py` with `add-admin`, `add-user`, `list`, `set-password`, `set-role`, `set-quota`, `delete` or `purge-guests` (`--help` for details). Passwords are typed at a hidden prompt, never as an argument.
+Users and guests never see the main collection. Under **My Documents** they upload their own PDF/DOCX files, or add one from a link. Those files go through the same pipeline into a vector collection and keyword index of their own, and their questions are answered from those files only. Each account has a storage limit and a passage limit, since passages are what cost CPU time and memory. A guest's documents are deleted when the guest logs out or after 24 hours.
 
-**How sign-in is protected:**
-- Passwords are stored only as salted scrypt hashes in `user_data/users.db`.
-- The session is a signed cookie that page scripts cannot read (HttpOnly, SameSite=Lax). It is signed with `SECRET_KEY`, or with a key generated into `user_data/.secret_key` on the first start. Changing an account's password or role, or deleting it, signs it out at once.
-- After 5 wrong passwords for one username from one address (or 20 from one address in total), sign-in is blocked for 15 minutes. Each address can create 5 accounts and 20 guest sessions per hour.
-- Requests that change something are refused when another website sends them (Origin check), and the pages cannot be shown inside other sites' frames.
-- The pages load scripts, styles, fonts and images only from the site itself: the Lucide icons and the Inter font are served from `src/static/vendor/`, and a Content-Security-Policy blocks inline scripts and other sites' files. Over HTTPS, browsers are also told to stay on HTTPS (HSTS).
-- Every route states which roles may use it; a route without that statement is refused for everyone.
-- Each account's chat history is kept separately in the browser. Chats saved before accounts existed move to the first admin who signs in on that browser.
-- `user_data/` is git-ignored. Never commit or share it: the key in it can sign in as anyone, and it holds the users' uploaded documents.
-
-**Privacy notice and terms of use:** `/legal` shows the privacy notice (KVKK aydınlatma metni) and the terms of use in Turkish or English (`src/templates/legal.html`); the sign-in page and the user menu link to it. Signing up needs the terms accepted (the account's creation time records when); continuing as a guest accepts them too. The questions never go into the server's log. When the app changes what it stores or where it sends data, update the texts as well.
-
-### 📄 Own documents (users and guests)
-Users and guests upload PDF/DOCX files, or add one from a link, under **My Documents** in the sidebar. Each file is split into chunks and embedded in the background; the list shows its state (waiting, processing with a percentage, ready, or failed with the reason). Questions are answered from the account's ready documents only, and source links open the uploaded file at the cited page. Until a document is ready, questions are refused with an explanation.
-
-**Limits.** Two limits apply to each account, and whichever is reached first counts:
-
-| | User | Guest |
-|---|---|---|
-| Total size of the uploaded files | 1 GB | 100 MB |
-| Chunks (the pieces the files are split into) | 150,000 | 15,000 |
-| Largest single file | 50 MB | 20 MB |
-
-File size alone does not say how much work a document is: a text-heavy file gives many more chunks than a scanned one of the same size, and chunks are what cost CPU time to embed and memory to search. The defaults can be changed in `.env` (`QUOTA_*`), and for one account from the command line:
-```bash
-python scripts/manage_users.py set-quota <username> 5GB             # chunks grow with the size: 750,000
-python scripts/manage_users.py set-quota <username> 5GB --chunks 500000
-python scripts/manage_users.py set-quota <username> default         # back to the .env limits
-python scripts/manage_users.py list                                 # shows the space used and the limit
-```
-
-**What is checked on upload:** only `.pdf` and `.docx`; the content must really be a PDF or a Word document (a DOCX whose text part claims more than 200 MB is refused as a likely zip bomb); the size limits above; and no two documents of one account with the same name. Uploaded files are stored under a random name, never under the name they were uploaded with.
-
-**Documents from links.** Pasting a link (for example `https://whc.unesco.org/document/153260`) makes the server download the file, so the download is guarded against requests to addresses only the server can reach (SSRF), such as the app itself, the local network or a cloud metadata service (`src/link_download.py`):
-- only `http://` and `https://` links on the standard ports 80 and 443, without a user name or password;
-- the host name is looked up once and every address it has must be a public internet address; the connection then goes to exactly that address (HTTPS still checks the certificate against the host name), so the name cannot point somewhere else between the check and the download;
-- redirects are followed one by one, at most 5, and each new address is checked again;
-- the download stops at the account's per-file limit or its free space (also for compressed answers), after 2 minutes, or as soon as the first bytes show it is not a PDF or DOCX (for example a web page);
-- the file name comes from the server (`Content-Disposition`) or the link; the file then gets the same checks as an uploaded one.
-
-An account may add 20 documents from links per hour, and at most 3 downloads run at once on the server. The admin's link upload to the main database uses the same protection, with a 500 MB / 10 minute limit.
-
-**Deleting.** Deleting a document removes its file and all its chunks. A guest's documents are deleted when the guest logs out or the 24 hours are over. Documents of accounts deleted with `manage_users.py` are removed by the web app when it starts and every 15 minutes while it runs.
-
-**Storage** (inside `user_data/`): `workspaces.db` (the documents and the per-account limits), `workspaces/<account id>/` (the uploaded files and the account's keyword index) and `workspace_vectors/` (one Chroma database with one collection per account).
-
-### 💻 Terminal chat
-```bash
-python src/rag_engine.py
-```
-
-### 📊 Automated evaluation (RAGAS)
-```bash
-python evaluation/evaluate_ragas.py
-```
-Questions are read from `evaluation/datasets/question_answering.xlsx`; results are written to `evaluation/results/`. Uses `gpt-4o-mini` (OpenAI) as the RAGAS judge.
-
-### 🧑‍⚖️ Blind LLM-judge evaluation
-```bash
-python evaluation/manual_eval.py
-```
-Takes a RAGAS result file, hides its scores, and has an independent judge model (`openai/gpt-oss-120b` via Groq) score each question, context and answer. Both sets of scores are then merged into a comparison table.
-
-### ✅ Tests
-```bash
-python -m unittest discover -s tests -v
-```
-The unit tests use small fakes and temporary databases: no models, API keys or network are needed.
+When a document is added from a link, the server downloads it. Links to local or private network addresses are refused (SSRF protection), redirects are checked one by one, and the download stops at the size limit or as soon as the file turns out not to be a PDF or DOCX.
 
 ---
 
-## 🐳 Deployment on a server (Docker)
-
-`docker-compose.yml` runs the app behind [Caddy](https://caddyserver.com/), which gets and renews the HTTPS certificate by itself. The image holds only the code: the databases, documents and accounts stay in folders next to `docker-compose.yml`. The steps are written for Ubuntu 24.04 on x86-64 with at least 16 GB RAM, as root, and need a domain name.
-
-**1. On the server: install Docker and get the code**
-```bash
-apt update && apt install -y git docker.io docker-compose-v2 docker-buildx
-git clone https://github.com/ceyhunkirca7/charm-ai-heritage-rag.git charm-ai
-```
-
-**2. On your computer: copy the databases, the documents and `.env`** (stop the app first; run it in the project folder):
-```powershell
-scp -C -r chroma_db keyword_index data processed_files.log .env root@SERVER_IP:charm-ai/
-```
-This is about 23 GB, so it can take hours on a home connection. If it breaks off, run it again.
-
-**3. On the server: add the domain and give the folders to the app**
-```bash
-cd charm-ai
-printf '\nDOMAIN=qa.example.org\n' >> .env     # your domain name
-mkdir -p chroma_db keyword_index data user_data && touch processed_files.log
-chown -R 1000:1000 chroma_db keyword_index data user_data processed_files.log
-```
-The app runs as user id 1000 in its container, so these must belong to it. Before the first start, point the domain's DNS A records (the domain itself and `www`) to the server's IP address, so that Caddy can get the certificates; `www.<domain>` moves to the main address.
-
-**4. Start, and create the admin account**
-```bash
-docker compose up -d --build
-docker compose exec app python scripts/manage_users.py add-admin <username>
-```
-Then open `https://<your domain>`. The first build takes a few minutes, and the first question downloads the embedding model (about 4.3 GB, kept in a Docker volume).
-
-`docker-compose.yml` sets `APP_HOST`, `SESSION_COOKIE_SECURE`, `TRUSTED_PROXY_COUNT` and `USER_DATA_DIR` itself; all other settings come from `.env`. Only Caddy's ports 80 and 443 are open: the app cannot be reached from outside directly.
-
-**Later**
-- Logs: `docker compose logs -f app`
-- Update to the latest code: `git pull && docker compose up -d --build`
-- Stop: `docker compose down` (the folders and the downloaded model are kept)
-- Back up `user_data/` regularly: it holds the accounts, the session key and the users' own documents.
+## 🔐 Security and privacy
+- Passwords are stored only as salted **scrypt** hashes. The session is a signed cookie that page scripts cannot read.
+- Wrong passwords, sign-ups and guest sessions are rate-limited per address.
+- Requests sent from other websites are refused (Origin check). A Content-Security-Policy blocks inline scripts and other sites' files, so all icons, fonts and scripts are served from the site itself. HTTPS is enforced (HSTS).
+- Every route states which roles may use it, and a route without that statement is refused for everyone.
+- Chat history stays in the browser. Questions are never written to the server's logs.
+- The privacy notice (KVKK) and terms of use are at [/legal](https://charmai.com.tr/legal), in Turkish and English. Signing up requires accepting them.
 
 ---
 
-## ⚙️ Configuration
-
-**In the web UI (RAG Settings menu), applied immediately:**
-- **Reranker:** off (cosine similarity), `BAAI/bge-reranker-v2-m3`, or `cross-encoder/ms-marco-MiniLM-L-6-v2`.
-- **Initial Top K:** candidates fetched before reranking (reranker mode only).
-- **Top K:** chunks sent to the LLM.
-- **Temperature.**
-- **Score threshold:** cosine similarity (default 0.50), or the reranker logit (default -2.0).
-
-**In `src/rag_engine.py` (configuration block at the top):**
-- `USE_HYBRID`: hybrid (semantic + keyword) retrieval on/off. It can also be changed at runtime through `POST /api/rag-config` with `{"use_hybrid": false}`.
-- `HYBRID_ONLY_WITH_NAMES_OR_YEARS`: run keyword search only for questions with a name or a year (default), or for every question.
-- `USE_CONVERSATION_MEMORY`, `MEMORY_TURNS`: follow-up rewriting on/off, and how many previous turns it sees.
-- `USE_RERANKER`, `RERANKER_MODEL`, `TOP_K`, `INITIAL_TOP_K`, `SCORE_THRESHOLD`: start-up defaults of the UI settings above.
-
----
-
-## ⚠️ Known Issues
-- **Missing vectors.** About 160,000 chunks (8%) of the prebuilt database have text and metadata but no vector in the HNSW index. Semantic search cannot find them. Keyword search can, and such chunks are embedded on the fly, which adds a short delay. Re-embedding them is planned.
-- **Encoding in file names.** Some file names were stored with broken Turkish characters (e.g. Çatalhöyük), so these names are not recognized by the name/year check of the keyword search. Semantic search is not affected.
-- **Long DOCX files ingested before the chunk ID fix.** A DOCX counts as a single page, and chunk IDs used to be numbered per batch of 50, so each batch overwrote the one before: a DOCX with more than 50 chunks kept only 50 of them in the main database. New uploads are stored completely. To repair an older one, delete it in the **Database** menu and upload it again.
-- **Legacy `.doc` files.** Newly uploaded `.doc` files are accepted but usually cannot be parsed by `python-docx`; convert them to `.docx` or PDF first.
-- **Source links.** Source links only open if the original document is present in `data/`.
-- **RAGAS on current versions.** With the pinned packages, `evaluate_ragas.py` currently fails at import (`langchain_community.chat_models.vertexai`). The `gpt-4o-mini` judge it uses is scheduled to be retired by OpenAI in January 2027.
-- **One server process.** The upload queue lives inside the web app and Chroma is not safe to use from several processes, so run the app as a single process (with threads, as `python src/app.py` does), not with several workers. For the same reason `manage_users.py` never touches the vector databases.
-- **Disk space of deleted documents.** On Windows, Chroma keeps the vector files of a deleted account's collection until the app is restarted; they are removed at the next start.
-- **Link downloads keep the request open.** The browser waits while the server downloads a link (up to 2 minutes, 10 for the admin). Behind a reverse proxy, allow requests to `/api/my-documents/link` and `/api/upload-url` at least that long (nginx: `proxy_read_timeout`; Caddy, used by the Docker setup, has no such limit). Link downloads connect directly and ignore the machine's proxy settings.
-- **PDF reader import order.** On Windows, loading `pyarrow` after the `cryptography` package crashes the Python process (seen with pyarrow 24 and cryptography 46), so `document_processor.py` imports the text splitter, which loads `pyarrow`, before the PDF readers. Keep that order.
+## 🛠️ Technologies
+| Part | Used |
+|---|---|
+| Embeddings | BAAI/bge-m3 (multilingual), via sentence-transformers / LangChain, on CPU |
+| Vector database | ChromaDB (HNSW index) |
+| Keyword search | SQLite FTS5 with BM25 |
+| Reranker (optional) | BAAI/bge-reranker-v2-m3, cross-encoder/ms-marco-MiniLM-L-6-v2 |
+| Language models | gpt-oss-20b / gpt-oss-120b on Cloudflare Workers AI and Groq |
+| Document reading | pdfplumber, pypdf, python-docx, LangChain text splitter |
+| Backend | Python 3.13, Flask, waitress |
+| Frontend | HTML, CSS, plain JavaScript; Turkish and English interface |
+| Hosting | Docker Compose and Caddy (automatic HTTPS) on an Ubuntu server in Germany |
+| Evaluation | RAGAS, LLM-as-a-judge |
 
 ---
 
-## 📁 Repository Structure
+## 🌐 Deployment
+The site runs on an Ubuntu server with Docker Compose in two containers:
+- **app:** the Flask app on waitress, as one process with 16 threads. It must stay one process, because the upload queue lives inside the app and ChromaDB cannot be shared safely between processes.
+- **Caddy:** receives the visitors over HTTPS, gets and renews the certificate by itself, and redirects `www` to the main address.
+
+The image holds only the code. The databases, the documents and the accounts live in folders on the server, so a code update does not touch them. API keys and settings come from a `.env` file that is not in the repository.
+
+```bash
+git pull && docker compose up -d --build                                  # update to the latest code
+docker compose exec app python scripts/manage_users.py add-admin <name>   # create an admin account
+docker compose logs -f app                                                # follow the logs
+```
+
+---
+
+## 📊 Evaluation
+- **RAGAS:** faithfulness (is the answer supported by the passages?), answer relevancy and context precision, measured on a set of questions (`evaluation/evaluate_ragas.py`).
+- **Blind LLM judge:** an independent model (gpt-oss-120b) scores each question, its passages and its answer without seeing the RAGAS scores. The two sets of scores are then compared (`evaluation/manual_eval.py`).
+- **Unit tests:** `python -m unittest discover -s tests`. These need no models, API keys or network.
+
+The results are discussed in the project report (`docs/report.pdf`).
+
+---
+
+## 📁 Repository structure
 ```text
 .
-├── src/                          # Application (Flask web UI + RAG pipeline)
-│   ├── app.py                    # Web server / API entry point
-│   ├── auth.py                   # Accounts (admin, user, guest) and password hashing
-│   ├── web_auth.py               # Sign-in, sign-up, guest sessions, attempt limits and per-route access rules
-│   ├── workspaces.py             # Users' and guests' own documents: uploads, limits, clean-up
-│   ├── ingest_queue.py           # The background worker that processes uploaded documents
-│   ├── link_download.py          # Safe downloads of documents from links (no local/private addresses)
-│   ├── rag_engine.py             # Retrieval, memory, reranking & generation pipeline
-│   ├── llm_providers.py          # LLM provider fallback chain (Cloudflare Workers AI, Groq)
-│   ├── vector_store.py           # ChromaDB access and embeddings
-│   ├── keyword_index.py          # BM25 keyword index (SQLite FTS5) for hybrid search
-│   ├── document_processor.py     # PDF/DOCX parsing (pdfplumber, pypdf, python-docx) and chunking
-│   ├── ingest.py                 # CLI ingestion of data/ into the databases
-│   ├── static/                   # Frontend JS/CSS/images (workspace.js/.css: My Documents)
-│   │   └── vendor/               # Lucide icons and Inter font, served from the site (with their licenses)
-│   └── templates/                # HTML templates (legal.html: privacy notice and terms of use)
-├── evaluation/                   # RAG evaluation
-│   ├── evaluate_ragas.py         # RAGAS automated evaluation
-│   ├── manual_eval.py            # Blind LLM-judge evaluation
-│   ├── datasets/                 # Question sets used for evaluation
-│   └── results/                  # Experiment outputs (git-ignored)
-├── scripts/                      # Maintenance utilities (run from the project root)
-│   ├── build_keyword_index.py    # Builds the keyword index from an existing ChromaDB
-│   ├── download_chroma_db.py     # Downloads the prebuilt ChromaDB from Hugging Face
-│   └── manage_users.py           # Creates and manages accounts (the only way to create admins)
-├── tests/                        # Unit tests
-├── docs/                         # Report, poster, presentation and UI design
-├── Dockerfile                    # Image of the web app (see Deployment)
-├── docker-compose.yml            # The app behind Caddy (HTTPS) on a server
-├── Caddyfile                     # Caddy: HTTPS for the domain, www moves to it
-├── requirements.txt              # Python dependencies (pinned)
-└── README.md
+├── src/
+│   ├── app.py                  # Web server and API
+│   ├── rag_engine.py           # Question answering pipeline: rewrite, search, fusion, reranking, answer
+│   ├── vector_store.py         # ChromaDB and bge-m3 embeddings
+│   ├── keyword_index.py        # BM25 keyword index (SQLite FTS5)
+│   ├── llm_providers.py        # Fallback chain over Cloudflare Workers AI and Groq
+│   ├── document_processor.py   # Reading PDF/DOCX and splitting into passages
+│   ├── ingest.py               # Command-line ingestion of a data/ folder
+│   ├── ingest_queue.py         # Background worker for uploads
+│   ├── auth.py, web_auth.py    # Accounts, sign-in, limits and per-route access rules
+│   ├── workspaces.py           # Users' and guests' own documents
+│   ├── link_download.py        # Safe downloads from links
+│   └── static/, templates/     # Interface (Turkish/English) and the privacy notice
+├── scripts/                    # Account management, keyword index build, database download
+├── evaluation/                 # RAGAS and LLM-judge evaluation, question sets
+├── tests/                      # Unit tests
+├── docs/                       # Report, poster, interface design
+├── Dockerfile, docker-compose.yml, Caddyfile   # Deployment
+└── requirements.txt
 ```
-
-*`data/`, `chroma_db/`, `keyword_index/`, `user_data/`, `venv/` and `.env` are ignored by git to keep the repository small and the secrets private.*
