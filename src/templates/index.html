@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CHaRM-AI — Cultural Heritage and Risk Management</title>
+  <title>CHaRM-AI</title>
   <meta name="description" content="CHaRM-AI: Kültürel miras ve afet risk yönetimi konularında uzmanlaşmış yapay zeka asistanı." />
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/auth.css?v=2" />
@@ -163,7 +163,9 @@
     <section id="welcome-view">
       <div id="welcome-center">
         <h1 class="charm-title">CHaRM-AI</h1>
+        {% if user.role == 'admin' %}
         <p class="charm-subtitle">Cultural Heritage and Risk Management</p>
+        {% endif %}
 
         <!-- Composer (welcome) -->
         <div class="composer-wrap" id="welcome-composer">
@@ -251,7 +253,9 @@
       <!-- Başlık bar (SCR-03 üst kısmı) -->
       <header id="chat-header">
         <h2 class="charm-title">CHaRM-AI</h2>
+        {% if user.role == 'admin' %}
         <p class="charm-subtitle">Cultural Heritage and Risk Management</p>
+        {% endif %}
       </header>
 
       <!-- Chat kartı (büyük beyaz rounded alan) -->

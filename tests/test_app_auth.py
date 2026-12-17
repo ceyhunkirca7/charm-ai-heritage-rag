@@ -390,6 +390,22 @@ class RoleAccessTests(AppTestCase):
                     self.assertNotIn("googleapis", text)
                     self.assertNotIn("unpkg.com", text)
 
+    def test_only_admins_see_the_subtitle(self):
+        pages = {"login": (self.client.get("/login"), 0)}
+        for name, (username, password, expected) in {"admin": ("admin1", "admin-pass-1", 2),
+                                                     "user": ("user1", "user-pass-1", 0)}.items():
+            client = self.app.test_client()
+            self.login(username, password, client=client)
+            pages[name] = (client.get("/"), expected)
+        guest = self.app.test_client()
+        self.login_guest(client=guest)
+        pages["guest"] = (guest.get("/"), 0)
+        for name, (response, expected) in pages.items():
+            html = response.get_data(as_text=True)
+            with self.subTest(page=name):
+                self.assertEqual(html.count('class="charm-subtitle"'), expected)
+                self.assertNotIn("<title>CHaRM-AI — Cultural", html)
+
     def test_main_page_knows_the_role_and_holds_no_secrets(self):
         for username, password, role in (("admin1", "admin-pass-1", "admin"), ("user1", "user-pass-1", "user")):
             client = self.app.test_client()

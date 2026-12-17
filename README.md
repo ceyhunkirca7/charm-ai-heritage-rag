@@ -12,6 +12,8 @@ The stack:
 - **BAAI/bge-reranker-v2-m3:** optional cross-encoder reranking.
 - **OpenAI gpt-oss-20b / gpt-oss-120b, served by Cloudflare Workers AI and Groq:** answer generation.
 
+**Live site:** https://charmai.com.tr. Sign up, or continue as a guest, to ask questions about your own documents; the main document collection is open to admins only.
+
 Demo presentation video: https://www.youtube.com/watch?v=ZNL_4c0UVZw
 
 ## 🚀 Features
@@ -82,6 +84,7 @@ ALLOW_GUESTS=true                         # "Continue as guest" button
 SESSION_COOKIE_SECURE=false               # true when the site is served over HTTPS
 TRUSTED_PROXY_COUNT=0                     # 1 behind one reverse proxy (e.g. nginx), so limits see real client addresses
 USER_DATA_DIR=user_data                   # where accounts and users' own documents are stored
+DOMAIN=qa.example.org                     # Docker deployment only: the site's domain name (see Deployment)
 QUOTA_USER_MB=1024                        # users' own documents: total size of their files
 QUOTA_USER_CHUNKS=150000                  #   ... and the chunks those files may be split into
 QUOTA_USER_FILE_MB=50                     #   ... and the largest single file

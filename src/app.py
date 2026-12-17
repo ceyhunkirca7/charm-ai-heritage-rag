@@ -633,7 +633,8 @@ def _clean_up_regularly():
 if __name__ == "__main__":
     print("=" * 60)
     print("  Starting the CHaRM-AI web interface...")
-    print("  Open http://localhost:5000 in your browser")
+    # DOMAIN is set on the server (Docker behind Caddy), where the site is reached by its domain name
+    print(f"  Open {'https://' + os.environ['DOMAIN'] if os.getenv('DOMAIN') else 'http://localhost:5000'} in your browser")
     print("  (AI models will be loaded when the first question is asked)")
     print("=" * 60)
 
