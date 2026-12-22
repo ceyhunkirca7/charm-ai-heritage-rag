@@ -103,7 +103,7 @@ class RouterTestCase(unittest.TestCase):
         self.router = LLMRouter({"cloudflare": llm_providers.make_cloudflare_provider(self.cloudflare),
                                  "groq": llm_providers.make_groq_provider(self.groq)},
                                 DEFAULT_CHAIN, clock=self.clock)
-        patcher = mock.patch("builtins.print")  # keep the test output clean
+        patcher = mock.patch.object(llm_providers, "log")  # keep the test output clean
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -274,7 +274,7 @@ class FallbackTests(RouterTestCase):
 
 class FromEnvTests(unittest.TestCase):
     def setUp(self):
-        patcher = mock.patch("builtins.print")
+        patcher = mock.patch.object(llm_providers, "log")
         patcher.start()
         self.addCleanup(patcher.stop)
 

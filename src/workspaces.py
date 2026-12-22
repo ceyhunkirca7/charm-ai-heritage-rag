@@ -21,6 +21,7 @@ scripts/manage_users.py set-quota.
 Documents are processed by the single ingestion worker (ingest_queue.py), one at a time:
   queued -> processing -> ready, or failed (with an error code the web page translates).
 """
+import logging
 import os
 import re
 import secrets
@@ -28,7 +29,6 @@ import shutil
 import sqlite3
 import threading
 import time
-import traceback
 import unicodedata
 import zipfile
 from contextlib import closing, contextmanager
@@ -38,6 +38,8 @@ from typing import Optional
 
 from ingest_queue import Job, JobCancelled
 from keyword_index import KeywordIndex
+
+log = logging.getLogger("charm")  # users' documents are logged by ID, never by name
 
 MB = 1024 * 1024
 GB = 1024 * MB
@@ -110,7 +112,7 @@ def _env_number(name, default):
     try:
         number = float(value)
     except ValueError:
-        print(f"[workspaces] Ignoring {name}={value!r}: not a number")
+        log.warning("Ignoring %s=%r: not a number", name, value)
         return default
     return number if number > 0 else default
 
@@ -494,7 +496,7 @@ class ChromaVectors:
             with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
                 in_use = {row[0] for row in conn.execute("SELECT id FROM segments")}
         except sqlite3.Error as e:
-            print(f"[workspaces] Could not read the vector database, unused folders were kept: {e}")
+            log.warning("Could not read the vector database, unused folders were kept: %s", e)
             return 0
         removed = 0
         for name in os.listdir(self.path):
@@ -640,7 +642,7 @@ class WorkspaceManager:
             try:
                 self._save(streams[doc.name.casefold()], self.file_path(doc))
             except OSError as e:
-                print(f"[workspaces] Could not save '{doc.name}': {e}")
+                log.error("Could not save document %s: %s", doc.id, e)
                 self.store.delete(doc.id)
                 refused.append({"name": doc.name, "code": "upload_failed"})
                 continue
@@ -662,7 +664,7 @@ class WorkspaceManager:
             raise
 
     def _enqueue(self, doc):
-        self.queue.submit(Job(doc.owner, doc.id, self._process, label=doc.name))
+        self.queue.submit(Job(doc.owner, doc.id, self._process, label=f"document {doc.id}"))
 
     # ── Processing (runs in the ingestion worker) ───────────────────────────
     def _process(self, job):
@@ -698,16 +700,15 @@ class WorkspaceManager:
             job.check()
             if not self.store.mark_ready(doc.id, len(chunks)):
                 raise JobCancelled()  # deleted while its last chunks were stored
-            print(f"[workspaces] '{doc.name}' is ready ({len(chunks)} chunks)")
+            log.info("Document %s of a %s is ready (%d chunks)", doc.id, role, len(chunks))
         except JobCancelled:
             self._discard(doc, vectors)
         except _Failed as e:
             self._discard(doc, vectors)
             self.store.mark_failed(doc.id, e.code)
-            print(f"[workspaces] '{doc.name}' failed: {e.code}")
-        except Exception as e:
-            print(f"[workspaces] Could not process '{doc.name}': {e}")
-            traceback.print_exc()
+            log.warning("Document %s failed: %s", doc.id, e.code)
+        except Exception:
+            log.exception("Could not process document %s", doc.id)
             self._discard(doc, vectors)
             self.store.mark_failed(doc.id, "processing_failed")
 
@@ -717,13 +718,13 @@ class WorkspaceManager:
             try:
                 vectors.delete_document(doc.id)
             except Exception as e:
-                print(f"[workspaces] Could not remove the chunks of '{doc.name}': {e}")
+                log.warning("Could not remove the chunks of document %s: %s", doc.id, e)
         try:
             os.remove(self.file_path(doc))
         except FileNotFoundError:
             pass
         except OSError as e:  # e.g. still open on Windows; the processing job removes it when it stops
-            print(f"[workspaces] Could not remove the file of '{doc.name}' yet: {e}")
+            log.warning("Could not remove the file of document %s yet: %s", doc.id, e)
 
     # ── Deleting ────────────────────────────────────────────────────────────
     def delete_document(self, user, doc_id):
@@ -748,7 +749,7 @@ class WorkspaceManager:
         try:
             self.vectors.drop(owner)
         except Exception as e:  # tried again by the next clean-up, since the collection is still listed
-            print(f"[workspaces] Could not delete the vectors of workspace {owner}: {e}")
+            log.warning("Could not delete the vectors of workspace %s: %s", owner, e)
         shutil.rmtree(self.folder(owner), ignore_errors=True)
         self.store.delete_owner(owner)
 
@@ -762,7 +763,7 @@ class WorkspaceManager:
         try:
             owners.update(self.vectors.owners())
         except Exception as e:
-            print(f"[workspaces] Could not list the vector collections: {e}")
+            log.warning("Could not list the vector collections: %s", e)
         return owners
 
     def start(self):

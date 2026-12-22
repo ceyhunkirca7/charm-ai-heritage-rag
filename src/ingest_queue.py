@@ -10,9 +10,11 @@ deleting the workspace of an account that is gone, go before everything else.
 A job is a function run(job). It reports progress in job.done / job.total and calls job.check()
 between steps, so that cancel() can stop it part-way (check() raises JobCancelled).
 """
+import logging
 import threading
-import traceback
 from collections import OrderedDict, deque
+
+log = logging.getLogger("charm")
 
 
 class JobCancelled(Exception):
@@ -162,8 +164,7 @@ class IngestQueue:
         except JobCancelled:
             pass
         except Exception:
-            print(f"[ingest] Job '{job.label}' failed:")
-            traceback.print_exc()
+            log.exception("Job '%s' failed", job.label)
         finally:
             with self._cond:
                 self._running = None

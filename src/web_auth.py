@@ -8,6 +8,7 @@ The session is a signed cookie that JavaScript cannot read (HttpOnly, SameSite=L
 On every request the account is read again from the database, so a deleted account, a
 changed password or role, or an expired guest is signed out at once.
 """
+import logging
 import math
 import os
 import threading
@@ -18,6 +19,8 @@ from urllib.parse import urlparse
 from flask import Blueprint, current_app, g, jsonify, redirect, render_template, request, session, url_for
 
 import auth
+
+log = logging.getLogger("charm")
 
 LINK_DOWNLOADS_PER_HOUR = 20          # documents an account may add from links in an hour
 ANYONE = "anyone"                     # no sign-in needed
@@ -309,7 +312,7 @@ def login():
     if user is None:
         limits["login_user"].hit(pair)
         limits["login_ip"].hit(ip)
-        print(f"[auth] Failed sign-in from {ip}")
+        log.warning("Failed sign-in from %s", ip)
         return error(401, "invalid_credentials", "Wrong username or password.")
 
     limits["login_user"].reset(pair)
@@ -345,7 +348,7 @@ def register():
 
     limiter.hit(ip)
     _start_session(user)
-    print(f"[auth] New account '{user.username}' from {ip}")
+    log.info("New account '%s' from %s", user.username, ip)
     return jsonify({"ok": True, "user": user.public()}), 201
 
 

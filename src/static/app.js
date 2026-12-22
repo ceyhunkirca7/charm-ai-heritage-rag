@@ -1,6 +1,6 @@
 /**
  * app.js — CHaRM-AI Frontend Mantığı
- * Sidebar toggle, mesaj gönderme (SSE streaming), sohbet geçmişi (localStorage)
+ * Sidebar toggle, mesaj gönderme (SSE streaming), sohbet geçmişi (yönetici: sunucu, diğerleri: localStorage)
  */
 
 /* ════════════════════════════════════════════
@@ -9,13 +9,15 @@
 const i18n = {
   tr: {
     important_notes: "Önemli Notlar",
-    note_1: "Bu yapay zeka sadece sisteme yüklenmiş ilgili belgelerden cevap verir. Sistemdeki PDF'leri görmek için",
+    note_1: "Cevaplar yalnızca veritabanındaki belgelerden verilir. Belgeleri görmek için",
     note_1_link: "buraya tıklayın",
-    note_2: "<u>Sadece ilk soruda</u> devasa modellerin belleğe yüklenmesi 1-2 dakika sürebilir, lütfen bekleyiniz.",
-    note_3: "Metrikleri değiştirmek için sağ üstteki filtreleme simgesine tıklayın.",
-    note_4: "Gelişmiş ayarlar (RAG Settings) menüsünden 'Reranker' özelliğini açmak yapay zekanın belge bulma başarısını artırır.",
-    note_5: "Hafif (Light) Reranker daha hızlıdır (5-10 sn), Ağır (Heavy) Reranker ise daha nokta atışı bulur ama yavaştır (15-20 sn). Uyarı: Ağır Reranker için en az 16GB RAM önerilir, aksi halde sistem yetersiz bellek nedeniyle çökebilir.",
-    note_6: "Veritabanı menüsünden direkt olarak UNESCO vb. PDF linklerini (URL) yapıştırarak sisteme saniyeler içinde yeni kaynak ekleyebilirsiniz.",
+    note_sources: "Cevaptaki kaynaklara tıklayarak belgeyi açabilirsiniz.",
+    note_chats: "Sohbet geçmişiniz yalnızca bu tarayıcıda saklanır, başka cihazlarda görünmez.",
+    note_chats_admin: "Sohbetleriniz hesabınızda saklanır: aynı hesapla girdiğiniz her cihazda görünür, başka hesaplar göremez.",
+    note_2: "Sağ üstteki ayar simgesinden Top K, eşik ve Reranker gibi arama ayarlarını değiştirebilirsiniz.",
+    note_3: "Reranker doğru belgeyi bulma başarısını artırır ama cevabı yavaşlatır. Hafif model daha hızlı, ağır model daha isabetlidir.",
+    note_4: "Veritabanı menüsünden dosya yükleyebilir ya da PDF linki yapıştırabilirsiniz. Büyük belgelerin işlenmesi uzun sürebilir.",
+    note_5: "Sunucu yeniden başlatıldıktan sonraki ilk soru, modeller belleğe yüklendiği için daha uzun sürer.",
     example_questions: "Örnek Sorular",
     chat_history: "Sohbetler",
     search_chat: "Sohbetlerde ara...",
@@ -64,7 +66,7 @@ const i18n = {
     legal: "Gizlilik ve Kullanım Şartları",
     // Belgelerim (kullanıcı ve misafirin kendi belgeleri)
     my_documents: "Belgelerim",
-    note_ws: "Bu yapay zeka yalnızca sizin yüklediğiniz belgelerden cevap verir. Belgelerinizi soldaki «Belgelerim» menüsünden yönetebilirsiniz.",
+    note_ws: "Cevaplar yalnızca sizin yüklediğiniz belgelerden verilir. «Belgelerim» menüsünden PDF/DOCX yükleyebilir ya da linkten ekleyebilirsiniz.",
     ws_upload_title: "Belge Yükle",
     ws_info: "Sorularınız yalnızca burada yüklediğiniz belgelerden cevaplanır. Yüklenen dosyalar parçalara bölünüp işlenir; büyük dosyalar birkaç dakika sürebilir.",
     ws_guest_note: "Misafir oturumu kapandığında (çıkış yaptığınızda ya da 24 saat dolduğunda) belgeleriniz de kalıcı olarak silinir.",
@@ -96,6 +98,7 @@ const i18n = {
       delete_all_confirm: "Tüm sohbetleri silmek istediğinize emin misiniz?",
       all_archived: "Tüm sohbetler arşivlendi!",
       error: "Hata",
+      server_error: "Sunucuda bir sorun oluştu. Lütfen tekrar deneyin.",
       delete_all_title: "Tüm sohbetleri sil",
       all_deleted: "Tüm sohbetler silindi.",
       restore: "Geri Al",
@@ -176,13 +179,15 @@ const i18n = {
   },
   en: {
     important_notes: "Important Notes",
-    note_1: "This AI only answers from relevant documents uploaded to the system. To view the PDFs in the system,",
+    note_1: "Answers come only from the documents in the database. To see the documents,",
     note_1_link: "click here",
-    note_2: "Loading massive models into memory during the <u>only first question</u> may take 1-2 minutes, please wait.",
-    note_3: "To change metrics, click the filter icon on the top right.",
-    note_4: "Enabling the 'Reranker' feature from the RAG Settings menu increases the AI's success in finding the right documents.",
-    note_5: "The Light Reranker is faster (5-10 sec), while the Heavy Reranker is more precise but slower (15-20 sec). Warning: At least 16GB RAM is recommended for the Heavy Reranker, otherwise the system may crash due to insufficient memory.",
-    note_6: "You can quickly add new sources to the system in seconds by pasting UNESCO or similar PDF links directly into the Database menu.",
+    note_sources: "Click the sources in an answer to open the document.",
+    note_chats: "Your chat history is kept only in this browser and does not appear on other devices.",
+    note_chats_admin: "Your chats are kept in your account: they appear on every device you sign in on, and other accounts cannot see them.",
+    note_2: "Use the settings icon at the top right to change search settings such as Top K, the threshold and the Reranker.",
+    note_3: "The Reranker finds the right documents more often but makes answers slower. The light model is faster, the heavy one is more precise.",
+    note_4: "In the Database menu you can upload files or paste a PDF link. Large documents can take a long time to process.",
+    note_5: "The first question after a server restart takes longer, because the models are loaded into memory.",
     example_questions: "Example Questions",
     chat_history: "Chats",
     search_chat: "Search chats...",
@@ -231,7 +236,7 @@ const i18n = {
     legal: "Privacy and Terms of Use",
     // My Documents (a user's or guest's own documents)
     my_documents: "My Documents",
-    note_ws: "This AI answers only from the documents you upload. Manage them from «My Documents» on the left.",
+    note_ws: "Answers come only from the documents you upload. Under «My Documents» you can upload PDF/DOCX files or add one from a link.",
     ws_upload_title: "Upload Documents",
     ws_info: "Your questions are answered only from the documents you upload here. Uploaded files are split into chunks and processed; large files can take a few minutes.",
     ws_guest_note: "When the guest session ends (when you log out or after 24 hours), your documents are deleted permanently too.",
@@ -263,6 +268,7 @@ const i18n = {
       delete_all_confirm: "Are you sure you want to delete all chats?",
       all_archived: "All chats archived!",
       error: "Error",
+      server_error: "Something went wrong on the server. Please try again.",
       delete_all_title: "Delete all chats",
       all_deleted: "All chats deleted.",
       restore: "Restore",
@@ -392,7 +398,7 @@ const CURRENT_USER = (() => {
   catch { return null; }
 })();
 const IS_ADMIN = !!CURRENT_USER && CURRENT_USER.role === 'admin';
-// Her hesabın sohbet geçmişi bu tarayıcıda ayrı tutulur
+// Kullanıcı ve misafirlerin sohbet geçmişi bu tarayıcıda, hesaba göre ayrı tutulur. Yöneticininki sunucudadır
 const CONV_KEY = CURRENT_USER ? `charm_conversations:${CURRENT_USER.id}` : 'charm_conversations';
 const LEGACY_CONV_KEY = 'charm_conversations';  // giriş sistemi gelmeden önce kaydedilen sohbetler
 
@@ -443,9 +449,9 @@ document.addEventListener('keydown', e => {
 });
 
 /* ════════════════════════════════════════════
-   SOHBET GEÇMİŞİ — localStorage
+   SOHBET GEÇMİŞİ — yöneticide sunucu (her cihazda aynı), diğerlerinde localStorage
 ════════════════════════════════════════════ */
-function loadConversations() {
+async function loadConversations() {
   try {
     // Giriş sisteminden önceki sohbetler yöneticiye aittir: bir kez onun hesabına taşınır
     if (IS_ADMIN && localStorage.getItem(CONV_KEY) === null && localStorage.getItem(LEGACY_CONV_KEY) !== null) {
@@ -455,10 +461,71 @@ function loadConversations() {
     const stored = localStorage.getItem(CONV_KEY);
     conversations = stored ? JSON.parse(stored) : [];
   } catch { conversations = []; }
+  if (!IS_ADMIN) return;
+
+  // Bu tarayıcıda kalmış yönetici sohbetleri bir kez sunucuya aktarılır; aktarılamazsa burada kalır, sonra yine denenir
+  const local = conversations;
+  conversations = [];
+  if (local.length > 0) {
+    try {
+      await chatRequest('POST', '', { chats: local });
+      localStorage.removeItem(CONV_KEY);
+    } catch (err) { showToast(`${t('conn_error')} ${err.message}`); }
+  }
+  syncConversations();
+  setInterval(syncConversations, 30000);
+  document.addEventListener('visibilitychange', syncConversations);
 }
 
 function saveConversations() {
-  localStorage.setItem(CONV_KEY, JSON.stringify(conversations));
+  if (!IS_ADMIN) localStorage.setItem(CONV_KEY, JSON.stringify(conversations));
+}
+
+async function chatRequest(method, path = '', body) {
+  const resp = await apiFetch(`/api/chats${path}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body)
+  });
+  if (!resp.ok) throw new Error(await readErrorMessage(resp));
+  return resp.json();
+}
+
+let chatChanges = 0;  // bu sayfada yapılan değişiklikler: o sırada yolda olan eski bir liste kullanılmaz
+
+// Sohbetleri değiştirir: yöneticide önce sunucuda (id yoksa hepsi), diğerlerinde yalnızca bu tarayıcıda
+async function changeConversations(method, id, body, apply) {
+  if (IS_ADMIN) {
+    try {
+      await chatRequest(method, id ? `/${id}` : '', body);
+    } catch (err) {
+      showToast(`${t('conn_error')} ${err.message}`);
+      return false;
+    }
+    chatChanges++;
+  }
+  apply();
+  saveConversations();
+  return true;
+}
+
+// Yönetici: başka cihazda yapılan değişiklikleri getirir. Arka planda çalışır, hata olursa sonrakinde yine denenir
+async function syncConversations() {
+  if (document.hidden || isLoading) return;
+  const before = chatChanges;
+  let list;
+  try {
+    const resp = await fetch('/api/chats');
+    if (!resp.ok) return;
+    list = await resp.json();
+  } catch { return; }
+  if (isLoading || before !== chatChanges) return;
+
+  const summary = convs => JSON.stringify(convs.map(c => [c.id, c.title, !!c.archived]));
+  const changed = summary(list) !== summary(conversations);
+  const loaded = new Map(conversations.map(c => [c.id, c.messages]));
+  conversations = list.map(c => ({ ...c, messages: loaded.get(c.id) || [] }));
+  if (changed) renderConvList(convSearch.value);
+  const active = getActiveConv();
+  if (active && active.count > active.messages.length) openConversation(active.id);  // başka cihazdan yazılmış
 }
 
 function createConversation(firstMessage) {
@@ -466,6 +533,7 @@ function createConversation(firstMessage) {
   const title = firstMessage.length > 35 ? firstMessage.slice(0, 35) + '…' : firstMessage;
   const conv = { id, title, messages: [], createdAt: Date.now() };
   conversations.unshift(conv);
+  chatChanges++;
   saveConversations();
   return conv;
 }
@@ -546,10 +614,25 @@ function renderConvList(filter = '') {
 
 convSearch.addEventListener('input', () => renderConvList(convSearch.value));
 
-function openConversation(id) {
+let openingId = null;  // mesajları sunucudan beklenen sohbet
+
+async function openConversation(id) {
+  let messages = null;
+  if (IS_ADMIN) {
+    openingId = id;
+    try {
+      messages = await chatRequest('GET', `/${id}`);
+    } catch (err) {
+      showToast(`${t('conn_error')} ${err.message}`);
+      return;
+    }
+    if (openingId !== id) return;  // bu sırada başka sohbete geçildi ya da soru soruldu
+    if (messages.length === 0) return syncConversations();  // başka cihazda silinmiş
+  }
   activeConvId = id;
   const conv = getActiveConv();
   if (!conv) return;
+  if (messages) conv.messages = messages;
 
   // Welcome → Chat geçişi
   showChatView();
@@ -581,23 +664,26 @@ document.addEventListener('click', (e) => {
   }
 });
 
-function deleteConversation(id) {
+async function deleteConversation(id) {
   if (!confirm(t('delete_chat_confirm'))) return;
-  conversations = conversations.filter(c => c.id !== id);
-  saveConversations();
+  if (!await changeConversations('DELETE', id, null, () => {
+    conversations = conversations.filter(c => c.id !== id);
+  })) return;
   if (activeConvId === id) showWelcomeView();
   renderConvList(convSearch ? convSearch.value : '');
 }
 
-function archiveConversation(id) {
-  const conv = conversations.find(c => c.id === id);
-  if (conv) {
-    conv.archived = true;
-    saveConversations();
-    if (activeConvId === id) showWelcomeView();
-    renderConvList(convSearch ? convSearch.value : '');
-    showToast(t('chat_archived'));
-  }
+function setArchived(id, archived) {
+  return changeConversations('PATCH', id, { archived }, () => {
+    conversations.forEach(c => { if (!id || c.id === id) c.archived = archived; });
+  });
+}
+
+async function archiveConversation(id) {
+  if (!await setArchived(id, true)) return;
+  if (activeConvId === id) showWelcomeView();
+  renderConvList(convSearch ? convSearch.value : '');
+  showToast(t('chat_archived'));
 }
 
 /* ════════════════════════════════════════════
@@ -615,6 +701,7 @@ function showWelcomeView() {
   welcomeView.style.display = '';
   chatView.setAttribute('hidden', '');
   activeConvId = null;
+  openingId = null;
   messagesEl.innerHTML = '';
 
   // Arayüz sıfırlanırken tüm input kilitlerini aç ve temizle
@@ -682,6 +769,7 @@ async function readErrorMessage(resp) {
 async function sendMessage(text) {
   if (!text.trim() || isLoading) return;
   isLoading = true;
+  openingId = null;
   setInputsDisabled(true);
 
   // İlk mesajsa yeni sohbet oluştur ve chat view'a geç
@@ -692,11 +780,13 @@ async function sendMessage(text) {
     renderConvList();
   }
 
+  const convId = activeConvId;  // cevap beklenirken başka sohbete geçilse de cevap bu sohbete kaydedilir
+
   // Geçmiş, yeni soru eklenmeden önce alınır
   const history = buildChatHistory(getActiveConv());
 
   // Kullanıcı balonu
-  addMessageToConv(activeConvId, 'user', text);
+  addMessageToConv(convId, 'user', text);
   appendMessageBubble('user', text, []);
   scrollToBottom();
 
@@ -722,7 +812,7 @@ async function sendMessage(text) {
     const resp = await apiFetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, model: selectedModel, history })
+      body: JSON.stringify({ message: text, model: selectedModel, history, chat_id: convId })
     });
 
     if (!resp.ok) {
@@ -739,6 +829,7 @@ async function sendMessage(text) {
     // Typing indicator kaldır, boş AI balonu oluştur
     typingEl.remove();
     const aiBubble = appendMessageBubble('ai', '', []);
+    if (activeConvId !== convId) aiBubble.remove();  // başka sohbete geçilmiş: cevap onun ekranına yazılmasın
     const bubbleText = aiBubble.querySelector('.msg-bubble');
 
     while (true) {
@@ -768,7 +859,9 @@ async function sendMessage(text) {
 
           } else if (data.type === 'done') {
             // Konuşmayı kaydet
-            addMessageToConv(activeConvId, 'ai', aiText, aiSources);
+            addMessageToConv(convId, 'ai', aiText, aiSources);
+            // Beklerken başka sohbete gidip dönüldüyse balon artık sayfada değildir
+            if (!aiBubble.isConnected && activeConvId === convId) openConversation(convId);
             // Metin tamamen bittikten sonra kaynakları TEKRAR renderla (Başlıkların çıkması için)
             if (aiSources && aiSources.length > 0) {
               renderSources(aiBubble, aiSources, aiText);
@@ -778,11 +871,11 @@ async function sendMessage(text) {
             if (window.lucide) lucide.createIcons();
             // Bildirim ekle (süreyle birlikte)
             const _elapsed = ((Date.now() - _reqStart) / 1000).toFixed(1);
-            const _activeConv = conversations.find(c => c.id === activeConvId);
+            const _activeConv = conversations.find(c => c.id === convId);
             addNotification(_activeConv ? _activeConv.title : 'Sohbet', _elapsed);
 
           } else if (data.type === 'error') {
-            bubbleText.textContent = `${t('error')}: ${data.content}`;
+            bubbleText.textContent = `${t('error')}: ${data.code ? t(data.code) : data.content}`;
           }
         } catch { /* JSON parse hatası, devam et */ }
       }
@@ -792,6 +885,7 @@ async function sendMessage(text) {
     appendMessageBubble('ai', `${t('conn_error')} ${err.message}`, []);
   } finally {
     isLoading = false;
+    chatChanges++;
     setInputsDisabled(false);
     if (!smallScreen.matches) chatInput.focus();  // telefonda klavye cevabın üstünü kapatmasın
     scrollToBottom();
@@ -801,6 +895,28 @@ async function sendMessage(text) {
 /* ════════════════════════════════════════════
    BALON / UI HELPERS
 ════════════════════════════════════════════ */
+// "Source 3, Page 11", "Sources 1, 2 and 5", "Kaynak 3, Sayfa 11"; virgüllü listede yalnızca kaynak numarası olanlar
+const CITATION = /\b((?:Sources?|Kaynak(?:lar)?)\s*[:#]?\s*)(\d+)((?:\s*(?:,|;|&amp;|&|-|–|and|ve)\s*\d+(?=\s*(?:[,;&\])】–-]|and\b|ve\b)))*)(\s*,?\s*(?:Pages?|Sayfa|pp?\.|s\.)\s*[\w–-]+)?/gi;
+// "[3]", "[1, 4]", "【3†...】"; yalnızca metinde yukarıdaki biçim hiç yoksa bakılır
+const BARE_CITATION = /([\[【]\s*)(\d+(?:\s*[,;]\s*\d+)*)((?:†[^\]】]*)?\s*[\]】])/g;
+
+// Metindeki kaynak numaralarını bulur ve toLink(yazı, sıra) sonucuyla değiştirir (sıra 0'dan başlar)
+function replaceCitations(text, sourceCount, toLink) {
+  let found = false;
+  const link = (label, number) => {
+    const idx = parseInt(number, 10) - 1;
+    if (idx < 0 || idx >= sourceCount) return label;
+    found = true;
+    return toLink(label, idx);
+  };
+  const linkNumbers = list => list.replace(/\d+/g, n => link(n, n));
+
+  const result = text.replace(CITATION, (match, word, first, others, page) =>
+    others ? link(word + first, first) + linkNumbers(others) + (page || '') : link(match, first));
+  if (found) return result;
+  return text.replace(BARE_CITATION, (match, open, numbers, close) => open + linkNumbers(numbers) + close);
+}
+
 function formatMessageContent(content, sources) {
   if (!content) return '';
   // XSS koruması
@@ -813,19 +929,11 @@ function formatMessageContent(content, sources) {
   // Satır atlamaları
   html = html.replace(/\n/g, '<br>');
 
-  // [Source X, Page Y] yakalama ve linke çevirme (Çoklu kaynaklar ve yuvarlak parantezler dahil)
+  // Kaynakları linke çevirme
   if (sources && sources.length > 0) {
-    html = html.replace(/([\[\(])(.*?[sS]ource.*?)([\]\)])/g, (match, openBracket, innerText, closeBracket) => {
-      let modifiedInner = innerText.replace(/Source\s+(\d+)(?:,\s*Page\s+([\w\d]+))?/gi, (srcMatch, idxStr) => {
-        const idx = parseInt(idxStr, 10) - 1;
-        if (idx >= 0 && idx < sources.length) {
-          const src = sources[idx];
-          const url = safeSourceUrl(src.url);
-          return `<a href="${url}" target="_blank" rel="noopener" class="inline-citation" title="${escHtml(src.name || '')}">${srcMatch}</a>`;
-        }
-        return srcMatch;
-      });
-      return `${openBracket}${modifiedInner}${closeBracket}`;
+    html = replaceCitations(html, sources.length, (label, idx) => {
+      const src = sources[idx];
+      return `<a href="${safeSourceUrl(src.url)}" target="_blank" rel="noopener" class="inline-citation" title="${escHtml(src.name || '')}">${label}</a>`;
     });
   }
   return html;
@@ -895,19 +1003,7 @@ function renderSources(parentEl, sources, aiText = "") {
 
   // Hangi kaynakların metinde geçtiğini bul
   const citedIndices = new Set();
-  if (aiText) {
-    const bracketRegex = /([\[\(])(.*?)([\]\)])/g;
-    let bMatch;
-    while ((bMatch = bracketRegex.exec(aiText)) !== null) {
-      const innerText = bMatch[2];
-      const sourceRegex = /Source\s+(\d+)/gi;
-      let sMatch;
-      while ((sMatch = sourceRegex.exec(innerText)) !== null) {
-        const idx = parseInt(sMatch[1], 10) - 1;
-        if (idx >= 0 && idx < sources.length) citedIndices.add(idx);
-      }
-    }
-  }
+  replaceCitations(aiText || '', sources.length, (label, idx) => { citedIndices.add(idx); return label; });
 
   const usedSources = [];
   const unusedSources = [];
@@ -1080,7 +1176,7 @@ function getRelativeTime(ts) {
 // Dil uygulamasını başlat
 applyLanguage(currentLang);
 
-loadConversations();
+loadConversations();  // yöneticinin listesi sunucudan gelince ayrıca çizilir
 renderConvList();
 
 // Dark mode: localStorage'dan hatırla
@@ -1166,8 +1262,13 @@ darkModeToggle.addEventListener('change', () => {
 });
 
 // Sohbetleri Dışa Aktar
-function exportConversations() {
-  const blob = new Blob([JSON.stringify(conversations, null, 2)], { type: 'application/json' });
+async function exportConversations() {
+  let all = conversations;
+  if (IS_ADMIN) {
+    try { all = await chatRequest('GET', '?messages'); }
+    catch (err) { showToast(`${t('conn_error')} ${err.message}`); return; }
+  }
+  const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -1179,30 +1280,30 @@ function exportConversations() {
 exportBtn.addEventListener('click', exportConversations);
 
 // Arşivle (görünürden kaldır ama silme)
-archiveBtn.addEventListener('click', () => {
-  conversations.forEach(c => c.archived = true);
-  saveConversations();
+archiveBtn.addEventListener('click', async () => {
+  if (!await setArchived(null, true)) return;
   showWelcomeView();
   renderConvList();
   closeSettings();
   showToast(t('all_archived'));
 });
 
-// Tümünü Sil
-clearAllBtn.addEventListener('click', () => {
+// Tümünü Sil (ayarlardan ya da kullanıcı menüsünden)
+function deleteAllConversations() {
   openConfirm(
     t('delete_all_title'),
     t('delete_all_confirm'),
-    () => {
-      conversations = [];
-      saveConversations();
+    async () => {
+      if (!await changeConversations('DELETE', null, null, () => { conversations = []; })) return;
       showWelcomeView();
       renderConvList();
       closeSettings();
       showToast(t('all_deleted'));
     }
   );
-});
+}
+
+clearAllBtn.addEventListener('click', deleteAllConversations);
 
 /* ════════════════════════════════════════════
    DROPDOWN — BİLDİRİM & KULLANICI & DİL
@@ -1331,17 +1432,7 @@ document.getElementById('dm-export').addEventListener('click', () => {
 
 document.getElementById('dm-clear-all').addEventListener('click', () => {
   userMenu.setAttribute('hidden', '');
-  openConfirm(
-    t('delete_all_title'),
-    t('delete_all_confirm'),
-    () => {
-      conversations = [];
-      saveConversations();
-      showWelcomeView();
-      renderConvList();
-      showToast(t('all_deleted'));
-    }
-  );
+  deleteAllConversations();
 });
 
 /* ════════════════════════════════════════════
@@ -1947,9 +2038,8 @@ function renderArchiveList() {
     restoreBtn.className = 'settings-action-btn';
     restoreBtn.innerHTML = `<i data-lucide="rotate-ccw"></i> <span class="hide-mobile">${t('restore')}</span>`;
     restoreBtn.style.padding = '6px 10px';
-    restoreBtn.addEventListener('click', () => {
-      conv.archived = false;
-      saveConversations();
+    restoreBtn.addEventListener('click', async () => {
+      if (!await setArchived(conv.id, false)) return;
       renderConvList(convSearch ? convSearch.value : '');
       renderArchiveList();
       showToast(t('restored_success'));
@@ -1960,13 +2050,10 @@ function renderArchiveList() {
     deleteBtn.className = 'settings-action-btn danger';
     deleteBtn.innerHTML = `<i data-lucide="trash-2"></i>`;
     deleteBtn.style.padding = '6px 10px';
-    deleteBtn.addEventListener('click', () => {
-      if (confirm(t('delete_chat_confirm'))) {
-        conversations = conversations.filter(c => c.id !== conv.id);
-        saveConversations();
-        renderArchiveList();
-        if (window.lucide) lucide.createIcons();
-      }
+    deleteBtn.addEventListener('click', async () => {
+      await deleteConversation(conv.id);
+      renderArchiveList();
+      if (window.lucide) lucide.createIcons();
     });
 
     rightDiv.appendChild(restoreBtn);

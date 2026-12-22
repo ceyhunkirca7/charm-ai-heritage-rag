@@ -9,6 +9,8 @@ database or network are used.
 Run from the project root:
     python -m unittest discover -s tests -v
 """
+import io
+import logging
 import os
 import re
 import sys
@@ -25,6 +27,7 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import auth
+import llm_providers
 import rag_engine
 import web_auth
 import workspaces
@@ -313,6 +316,10 @@ class GuestTests(AppTestCase):
 
 class RoleAccessTests(AppTestCase):
     ADMIN_ONLY = [
+        ("GET", "/api/chats"),
+        ("GET", "/api/chats/1"),
+        ("POST", "/api/chats"),
+        ("DELETE", "/api/chats"),
         ("GET", "/api/documents"),
         ("DELETE", "/api/documents/report.pdf"),
         ("POST", "/api/upload"),
@@ -537,7 +544,31 @@ class ChatStreamTests(AppTestCase):
         result["answer_stream"] = broken_stream()
         _, events = self.post(result, message="threats?")
         self.assertEqual([e["type"] for e in events], ["token", "error"])
-        self.assertEqual(events[1]["content"], "Groq connection lost")
+        self.assertEqual(events[1]["code"], "server_error")
+        self.assertNotIn("Groq", events[1]["content"])  # the details go to the log only
+
+    def test_every_question_gets_one_log_line_without_its_text(self):
+        def broken_stream():
+            raise RuntimeError("Groq connection lost")
+            yield
+        answered = {**fake_result(["ok"], [{"name": "a.pdf", "page": 1}]), "answered_by": ["groq/gpt-oss-20b"]}
+        for result, level, expected in (
+                (answered, "INFO", r"Question answered after \d+\.\d s \(first word after \d+\.\d s\) \| admin \| groq/gpt-oss-20b \| sources: 1$"),
+                ({**answered, "answer_stream": broken_stream()}, "ERROR", r"Question failed after \d+\.\d s \| admin ")):
+            with self.subTest(level=level), self.assertLogs("charm", "INFO") as logs:
+                self.post(result, message="secret question")
+            self.assertEqual([record.levelname for record in logs.records], [level])
+            self.assertRegex(logs.records[0].getMessage(), expected)
+            self.assertNotIn("secret", "".join(logs.output))
+        self.assertIn("Groq connection lost", logs.output[0])
+
+    def test_usage_limit_message_reaches_the_visitor(self):
+        def over_limit():
+            raise llm_providers.AllProvidersFailed("Please try again in about 5 min.")
+            yield
+        with self.assertLogs("charm", "WARNING"):
+            _, events = self.post({**fake_result([]), "answer_stream": over_limit()}, message="threats?")
+        self.assertEqual(events, [{"type": "error", "content": "Please try again in about 5 min."}])
 
     def test_empty_message_is_rejected(self):
         response, _ = self.post(fake_result(["unused"]), message="   ")
@@ -545,6 +576,125 @@ class ChatStreamTests(AppTestCase):
         with mock.patch.object(rag_engine, "ask_stream", side_effect=AssertionError("must not run")):
             self.assertEqual(self.client.post("/api/chat", data="not json").status_code, 400)
         self.assertEqual(self.calls, [])
+
+
+class AdminChatTests(AppTestCase):
+    """An admin account has the same chats on every device; other accounts never see them."""
+    SOURCES = [{"name": "goreme_2014.pdf", "page": 4}]
+
+    def setUp(self):
+        super().setUp()
+        self.store.create_user("admin2", "admin-pass-2", role="admin")
+        self.computer, self.phone, self.other_admin = (self.app.test_client() for _ in range(3))
+        self.login("admin1", "admin-pass-1", self.computer)
+        self.login("admin1", "admin-pass-1", self.phone)
+        self.login("admin2", "admin-pass-2", self.other_admin)
+
+    def ask(self, client, message, chat_id="1", pieces=("The ", "answer")):
+        with mock.patch.object(rag_engine, "ask_stream", lambda *a, **k: fake_result(pieces, self.SOURCES)):
+            return client.post("/api/chat", json={"message": message, "chat_id": chat_id}).get_data()
+
+    def messages(self, client, chat_id="1"):
+        return [(m["role"], m["content"]) for m in client.get(f"/api/chats/{chat_id}").get_json()]
+
+    def ids(self, client):
+        return [chat["id"] for chat in client.get("/api/chats").get_json()]
+
+    def test_every_device_of_the_account_shows_the_same_chat(self):
+        self.ask(self.computer, "What are the main threats to Göreme?")
+        self.clock.advance(60)
+        self.ask(self.phone, "And in 2014?")
+        for client in (self.computer, self.phone):
+            chat, = client.get("/api/chats").get_json()
+            self.assertEqual((chat["title"], chat["count"], chat["archived"]),
+                             ("What are the main threats to Göreme?"[:35] + "…", 4, False))
+            self.assertEqual(self.messages(client), [("user", "What are the main threats to Göreme?"), ("ai", "The answer"),
+                                                     ("user", "And in 2014?"), ("ai", "The answer")])
+        self.assertEqual(self.phone.get("/api/chats/1").get_json()[1]["sources"], self.SOURCES)
+
+    def test_another_admin_cannot_see_or_change_them(self):
+        self.ask(self.computer, "mine")
+        self.assertEqual(self.ids(self.other_admin), [])
+        self.assertEqual(self.messages(self.other_admin), [])
+        self.other_admin.patch("/api/chats/1", json={"archived": True})
+        self.other_admin.delete("/api/chats/1")
+        self.other_admin.delete("/api/chats")
+        self.ask(self.other_admin, "theirs")  # the same chat id in another account is another chat
+        self.assertEqual(self.messages(self.computer), [("user", "mine"), ("ai", "The answer")])
+        self.assertFalse(self.computer.get("/api/chats").get_json()[0]["archived"])
+
+    def test_archive_and_delete(self):
+        for chat_id in "123":
+            self.ask(self.computer, "question", chat_id)
+            self.clock.advance(1)
+        self.assertEqual(self.ids(self.phone), ["3", "2", "1"])
+        self.phone.patch("/api/chats/2", json={"archived": True})
+        self.assertEqual([c["archived"] for c in self.computer.get("/api/chats").get_json()], [False, True, False])
+        self.phone.patch("/api/chats", json={"archived": True})
+        self.phone.patch("/api/chats/2", json={"archived": False})
+        self.assertEqual([c["archived"] for c in self.computer.get("/api/chats").get_json()], [True, False, True])
+        self.phone.delete("/api/chats/2")
+        self.assertEqual(self.ids(self.computer), ["3", "1"])
+        self.assertEqual(self.messages(self.computer, "2"), [])
+        self.phone.delete("/api/chats")
+        self.assertEqual(self.ids(self.computer), [])
+
+    def test_answer_to_a_chat_deleted_meanwhile_is_dropped(self):
+        def pieces():
+            yield "late "
+            self.phone.delete("/api/chats/1")
+            yield "answer"
+        self.ask(self.computer, "question", pieces=pieces())
+        self.assertEqual(self.ids(self.computer), [])
+        self.assertEqual(self.messages(self.computer), [])
+
+    def test_chats_from_a_browser_are_taken_over_once(self):
+        old = {"id": "7", "title": "Old chat", "createdAt": 1700000000000, "archived": True, "messages": [
+            {"role": "user", "content": "q", "sources": [], "ts": 1700000000001},
+            {"role": "ai", "content": "a", "sources": self.SOURCES, "ts": 1700000000002}]}
+        for _ in range(2):
+            self.assertEqual(self.computer.post("/api/chats", json={"chats": [old, {"id": "<b>", "messages": [{}]}]})
+                             .status_code, 200)
+        exported = self.phone.get("/api/chats?messages").get_json()
+        self.assertEqual(exported, [{**old, "count": 2}])
+
+    def test_users_chats_are_not_stored(self):
+        self.login("user1", "user-pass-1")
+        with mock.patch.object(web_app, "workspace_manager") as manager:
+            manager.return_value.store.status_counts.return_value = {"ready": 1}
+            self.assertIn(b"answer", self.ask(self.client, "private question"))
+        self.assertEqual(self.store.list_chats(self.user.id), [])
+        self.assertEqual(self.store.chat_messages(self.user.id, "1"), [])
+
+    def test_deleting_the_account_deletes_its_chats(self):
+        self.ask(self.computer, "question")
+        self.ask(self.other_admin, "question")
+        self.store.delete_user(self.admin.id)
+        self.assertEqual(self.store.list_chats(self.admin.id), [])
+        self.assertEqual(self.store.chat_messages(self.admin.id, "1"), [])
+        self.assertEqual(self.ids(self.other_admin), ["1"])
+
+
+class LogFileTests(unittest.TestCase):
+    def test_lines_have_a_date_a_level_and_a_module(self):
+        root, log = logging.getLogger(), logging.getLogger("charm")
+        saved = root.handlers[:], root.level, log.level
+        with tempfile.TemporaryDirectory() as folder:
+            root.handlers = []
+            try:
+                web_app.setup_logging(folder)
+                root.handlers[0].setStream(io.StringIO())  # keep the test output clean
+                log.info("Türkçe satır")
+                logging.getLogger("some.library").info("not interesting")
+            finally:
+                for handler in root.handlers:
+                    handler.close()
+                root.handlers, root.level = saved[:2]
+                log.setLevel(saved[2])
+            with open(os.path.join(folder, "charm.log"), encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  INFO     test_app_auth +Türkçe satır$")
 
 
 if __name__ == "__main__":

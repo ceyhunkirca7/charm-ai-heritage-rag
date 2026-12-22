@@ -268,6 +268,20 @@ class WorkspaceSearchTests(RagEngineTestCase):
         self.assertEqual(structured[0]["url"], "/api/serve-doc/Rapor 2024.pdf#page=3")
 
 
+class SourceNumberTests(RagEngineTestCase):
+    def test_the_model_and_the_source_list_count_the_same_way(self):
+        """A cited "Source N" is linked to the Nth listed source: repeated pages and skipped chunks must not shift it."""
+        low = rag_engine.SCORE_THRESHOLD - 0.1
+        chunks = [("A.pdf", 1, 0.9), ("A.pdf", 1, 0.8), ("low.pdf", 2, low), ("B.pdf", 5, 0.7), ("A.pdf", 1, 0.7), ("A.pdf", 2, 0.6)]
+        context, _, structured = rag_engine.build_context(
+            [("text", {"source": source, "page": page}, score) for source, page, score in chunks])
+        headers = re.findall(r"\[Source (\d+): (\S+), Page (\d+)", context)
+        self.assertEqual([int(number) for number, _, _ in headers], [1, 1, 2, 1, 3])
+        for number, source, page in headers:
+            listed = structured[int(number) - 1]
+            self.assertEqual((listed["name"], str(listed["page"])), (source, page))
+
+
 HISTORY = [{"question": "What are the threats to Goreme National Park?", "answer": "Erosion and tourism [Source 1, Page 4]."}]
 
 
@@ -365,7 +379,7 @@ class StreamingTests(RagEngineTestCase):
         result = rag_engine.ask("Goreme 2015")
         self.assertEqual(result["answer"], "answer")
         self.assertNotIn("answer_stream", result)
-        self.assertEqual(set(result), {"answer", "sources", "structured_sources", "context", "rewritten_query"})
+        self.assertEqual(set(result), {"answer", "sources", "structured_sources", "context", "rewritten_query", "answered_by"})
 
     def test_no_relevant_documents_skips_the_llm(self):
         rag_engine.SCORE_THRESHOLD = 0.99  # nothing passes

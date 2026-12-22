@@ -14,11 +14,14 @@ Build it once from the existing ChromaDB data with:
     python scripts/build_keyword_index.py
 After that, VectorStore keeps it in sync when documents are added.
 """
+import logging
 import os
 import re
 import sqlite3
 from contextlib import closing
 from typing import Any, Dict, List
+
+log = logging.getLogger("charm")
 
 PROJECT_ROOT       = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_INDEX_PATH = os.path.join(PROJECT_ROOT, "keyword_index", "keyword_index.sqlite3")
@@ -213,7 +216,7 @@ class KeywordIndex:
                 ).fetchall()
         except sqlite3.Error as e:
             # Keyword search is an extra signal: never let it break the chat
-            print(f"[keyword_index] Search failed: {e}")
+            log.warning("Keyword search failed: %s", e)
             return []
         return [
             {"id": chunk_id, "text": text, "metadata": {"source": source, "page": page}}
@@ -236,7 +239,7 @@ class KeywordIndex:
                 total = self._total(conn)
                 stats = self._term_stats(conn, words)
         except sqlite3.Error as e:
-            print(f"[keyword_index] Term lookup failed: {e}")
+            log.warning("Keyword term lookup failed: %s", e)
             return sorted(years, key=terms.index)
         limit = SPECIFIC_TERM_DOC_SHARE * total
         return [t for t in terms if t in years or (

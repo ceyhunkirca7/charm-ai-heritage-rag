@@ -1,3 +1,4 @@
+import logging
 import threading
 from contextlib import contextmanager
 
@@ -7,6 +8,8 @@ from typing import List, Dict, Any, Optional
 from langchain_huggingface import HuggingFaceEmbeddings
 
 from keyword_index import KeywordIndex, DEFAULT_INDEX_PATH
+
+log = logging.getLogger("charm")
 
 EMBEDDING_MODEL_NAME = "BAAI/bge-m3"  # multilingual (50+ languages, including Turkish)
 EMBED_BATCH_SIZE = 8  # texts embedded per turn while documents are stored (see EmbeddingGate)
@@ -97,7 +100,7 @@ class VectorStore:
             self.collection = self.client.get_or_create_collection(name=collection_name)
         else:
             self.collection = self.client.get_collection(name=collection_name)
-        print(f"Collection [{collection_name}] initialized successfully in {db_path}.")
+        log.debug("Collection %s opened in %s", collection_name, db_path)
 
     @property
     def embedding_model(self):
@@ -122,7 +125,6 @@ class VectorStore:
         Raises RuntimeError if the chunks could not be stored completely.
         """
         if not chunks:
-            print("No chunks found to store.")
             return
         if ids is not None and len(ids) != len(chunks):
             raise ValueError(f"{len(ids)} IDs given for {len(chunks)} chunks")
@@ -153,7 +155,6 @@ class VectorStore:
         # although ChromaDB can also embed texts on its own. We avoid extra code here.
 
         # Compute embeddings manually with the HuggingFace model
-        print(f"Computing embeddings for {len(documents)} texts...")
         embeddings = self.embed_documents(documents)
 
         # ChromaDB writes the text/metadata and the vector index in separate steps, so an insert can
@@ -173,13 +174,13 @@ class VectorStore:
         except Exception as e:
             self._remove_partial_batch(ids)
             raise RuntimeError(f"Could not add {len(ids)} chunks to ChromaDB: {e}") from e
-        print(f"Successfully added {len(documents)} chunks to the database.")
+        log.debug("Added %d chunks to the database", len(documents))
 
         # Mirror the same chunks into the keyword index (a failure here must not undo the vector insert)
         try:
             self.keyword_index.add_chunks(ids, documents, metadatas)
         except Exception as e:
-            print(f"Warning: could not add chunks to the keyword index: {e}")
+            log.warning("Could not add chunks to the keyword index: %s", e)
 
     def _verify_stored(self, ids: List[str]):
         """Raises if any of the IDs is missing its metadata or its vector after an insert."""
@@ -196,7 +197,7 @@ class VectorStore:
         try:
             self.collection.delete(ids=ids)
         except Exception as e:
-            print(f"Warning: could not roll back the failed batch: {e}")
+            log.warning("Could not roll back the failed batch: %s", e)
 
     def delete_document(self, doc_id: str):
         """Removes every chunk of one workspace document (metadata doc_id, chunk IDs '<doc_id>:<n>')."""
@@ -221,14 +222,13 @@ class VectorStore:
         Searches the vector space with an already computed query embedding and returns the
         'N' nearest chunks with their IDs, distances and metadata (page, PDF name).
         """
-        print(f"Running semantic search in the database (top_k={top_k})...")
         try:
             return self.collection.query(
                 query_embeddings=[query_embedding],
                 n_results=top_k
             )
-        except Exception as e:
-            print(f"Error during search: {e}")
+        except Exception:
+            log.exception("Semantic search failed")
             return {}
 
     def _fetch_embeddings(self, ids: List[str]) -> Dict[str, Any]:
@@ -260,13 +260,13 @@ class VectorStore:
 
         missing = [chunk_id for chunk_id in chunks if chunk_id not in vectors]
         if missing:
-            print(f"[hybrid] {len(missing)} keyword hit(s) not in the vector index, embedding their text")
+            log.debug("%d keyword hit(s) not in the vector index, embedding their text", len(missing))
             try:
                 with embedding_gate.question():
                     new_vectors = self.embedding_model.embed_documents([chunks[chunk_id] for chunk_id in missing])
                 vectors.update(zip(missing, new_vectors))
             except Exception as e:
-                print(f"Error while embedding chunks: {e}")
+                log.warning("Could not embed the keyword hits: %s", e)
 
         query_vec = np.asarray(query_embedding, dtype=np.float32)
         query_norm = np.linalg.norm(query_vec)

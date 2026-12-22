@@ -241,14 +241,22 @@
           <div class="notes-content" id="notes-content" hidden>
             <ul>
               {% if user.role != 'admin' %}
-              <li data-i18n="note_ws">Bu yapay zeka yalnızca sizin yüklediğiniz belgelerden cevap verir. Belgelerinizi soldaki «Belgelerim» menüsünden yönetebilirsiniz.</li>
+              <li data-i18n="note_ws">Cevaplar yalnızca sizin yüklediğiniz belgelerden verilir. «Belgelerim» menüsünden PDF/DOCX yükleyebilir ya da linkten ekleyebilirsiniz.</li>
               {% endif %}
-              <li data-admin-only><span data-i18n="note_1">Bu yapay zeka sadece sisteme yüklenmiş ilgili belgelerden cevap verir. Sistemdeki PDF'leri görmek için</span> <a href="#" id="note-db-link" data-i18n="note_1_link">buraya tıklayın</a>.</li>
-              <li data-i18n="note_2">İlk soruyu sorarken devasa modellerin belleğe yüklenmesi 1-2 dakika sürebilir, lütfen bekleyiniz.</li>
-              <li data-admin-only data-i18n="note_3">Metrikleri değiştirmek için sağ üstteki filtreleme simgesine tıklayın.</li>
-              <li data-admin-only data-i18n="note_4">Gelişmiş ayarlar (RAG Settings) menüsünden 'Reranker' özelliğini açmak yapay zekanın belge bulma başarısını artırır.</li>
-              <li data-admin-only data-i18n="note_5">Hafif (Light) Reranker daha hızlıdır (5-10 sn), Ağır (Heavy) Reranker ise daha nokta atışı bulur ama yavaştır (15-20 sn). Uyarı: Ağır Reranker için en az 16GB RAM önerilir, aksi halde sistem yetersiz bellek nedeniyle çökebilir.</li>
-              <li data-admin-only data-i18n="note_6">Veritabanı menüsünden direkt olarak UNESCO vb. PDF linklerini (URL) yapıştırarak sisteme saniyeler içinde yeni kaynak ekleyebilirsiniz.</li>
+              {% if user.role == 'guest' %}
+              <li data-i18n="ws_guest_note">Misafir oturumu kapandığında (çıkış yaptığınızda ya da 24 saat dolduğunda) belgeleriniz de kalıcı olarak silinir.</li>
+              {% endif %}
+              <li data-admin-only><span data-i18n="note_1">Cevaplar yalnızca veritabanındaki belgelerden verilir. Belgeleri görmek için</span> <a href="#" id="note-db-link" data-i18n="note_1_link">buraya tıklayın</a>.</li>
+              <li data-i18n="note_sources">Cevaptaki kaynaklara tıklayarak belgeyi açabilirsiniz.</li>
+              {% if user.role == 'admin' %}
+              <li data-i18n="note_chats_admin">Sohbetleriniz hesabınızda saklanır: aynı hesapla girdiğiniz her cihazda görünür, başka hesaplar göremez.</li>
+              {% else %}
+              <li data-i18n="note_chats">Sohbet geçmişiniz yalnızca bu tarayıcıda saklanır, başka cihazlarda görünmez.</li>
+              {% endif %}
+              <li data-admin-only data-i18n="note_2">Sağ üstteki ayar simgesinden Top K, eşik ve Reranker gibi arama ayarlarını değiştirebilirsiniz.</li>
+              <li data-admin-only data-i18n="note_3">Reranker doğru belgeyi bulma başarısını artırır ama cevabı yavaşlatır. Hafif model daha hızlı, ağır model daha isabetlidir.</li>
+              <li data-admin-only data-i18n="note_4">Veritabanı menüsünden dosya yükleyebilir ya da PDF linki yapıştırabilirsiniz. Büyük belgelerin işlenmesi uzun sürebilir.</li>
+              <li data-admin-only data-i18n="note_5">Sunucu yeniden başlatıldıktan sonraki ilk soru, modeller belleğe yüklendiği için daha uzun sürer.</li>
             </ul>
           </div>
         </div>

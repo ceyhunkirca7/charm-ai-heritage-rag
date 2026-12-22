@@ -1,6 +1,7 @@
 """
 rag_engine.py — RAG Query Engine (Advanced RAG with Reranker)
 """
+import logging
 import os
 import sys
 from dotenv import load_dotenv
@@ -19,6 +20,7 @@ from keyword_index import KeywordIndex, DEFAULT_INDEX_PATH, extract_terms
 import llm_providers
 
 load_dotenv()
+log = logging.getLogger("charm")
 
 # ── Configuration ──────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -150,7 +152,10 @@ def main_source_url(source, page, metadata) -> str:
 
 def build_context(reranked_results: list, source_url=main_source_url) -> tuple[str, list[str], list[dict]]:
     """Builds the LLM context from the (doc, meta, score) list returned by the reranker.
-    source_url(source, page, metadata) makes the links of the sources shown under the answer."""
+    source_url(source, page, metadata) makes the links of the sources shown under the answer.
+
+    Chunks of the same page share one source number: the model cites "Source N" and the web page
+    links it to the Nth structured source, so both must count the same way."""
     if not reranked_results:
         return "", [], []
 
@@ -158,7 +163,7 @@ def build_context(reranked_results: list, source_url=main_source_url) -> tuple[s
     sources = []
     seen_sources = {}  # (source, page) -> metadata of its first chunk
 
-    for i, (doc, meta, score) in enumerate(reranked_results):
+    for doc, meta, score in reranked_results:
         source = meta.get("source", "Unknown")
         page   = meta.get("page", "?")
 
@@ -166,15 +171,16 @@ def build_context(reranked_results: list, source_url=main_source_url) -> tuple[s
         if score < SCORE_THRESHOLD:
             continue
 
-        score_label = "Rerank Score" if USE_RERANKER else "Similarity"
-        context_parts.append(
-            f"[Source {i+1}: {source}, Page {page} | {score_label}: {score:.3f}]\n{doc}"
-        )
-
         key = (source, page)
         if key not in seen_sources:
             seen_sources[key] = meta
             sources.append(f"{source} (Page {page})")
+
+        number = list(seen_sources).index(key) + 1
+        score_label = "Rerank Score" if USE_RERANKER else "Similarity"
+        context_parts.append(
+            f"[Source {number}: {source}, Page {page} | {score_label}: {score:.3f}]\n{doc}"
+        )
 
     structured_sources = []
     for (source, page), meta in seen_sources.items():
@@ -216,8 +222,8 @@ def _get_keyword_index():
         index = KeywordIndex(KEYWORD_INDEX_PATH)
         if not index.exists():
             if not _keyword_index_warned:
-                print("[hybrid] Keyword index not found, using semantic search only. "
-                      "Build it with: python scripts/build_keyword_index.py")
+                log.warning("Keyword index not found, using semantic search only. "
+                            "Build it with: python scripts/build_keyword_index.py")
                 _keyword_index_warned = True
             return None
         _keyword_index = index
@@ -273,26 +279,26 @@ def _rewrite_follow_up(query: str, history, llm) -> str:
             purpose="follow-up rewrite",
         )
     except Exception as e:
-        print(f"[memory] Rewrite failed, using the original question: {e}")
+        log.warning("Follow-up rewrite failed, using the original question: %s", e)
         return None
 
     # Strict format: anything other than "REWRITE: <question>" keeps the original question
     if not reply.upper().startswith("REWRITE:"):
-        print("[memory] standalone question, not rewritten")
+        log.debug("Standalone question, not rewritten")
         return None
     rewritten = reply[len("REWRITE:"):].strip().strip('"').strip()
     if (not rewritten or "\n" in rewritten
             or rewritten.casefold() == query.casefold()
             or len(rewritten) > len(query) + MAX_REWRITE_GROWTH):  # looks like an answer, not a question
         # Logs never contain the users' questions (see the privacy notice): only what happened
-        print("[memory] Rejected the rewrite, using the original question")
+        log.debug("Rejected the rewrite, using the original question")
         return None
     # A useful rewrite brings back something from the conversation (a site name, topic, year...).
     # One that only adds filler words ("the", "please") would not change the search results.
     if not set(extract_terms(rewritten)) - set(extract_terms(query)):
-        print("[memory] The rewrite adds no new search terms, using the original question")
+        log.debug("The rewrite adds no new search terms, using the original question")
         return None
-    print("[memory] Follow-up question rewritten")
+    log.debug("Follow-up question rewritten")
     return rewritten
 
 
@@ -320,8 +326,8 @@ def _retrieve(queries: list, search_k: int, weights: list, store, keyword_index,
         # Semantic search (the main query's embedding is reused later for keyword-only hits)
         try:
             embedding = store.embed_query(text)
-        except Exception as e:
-            print(f"Error while embedding the query: {e}")
+        except Exception:
+            log.exception("Could not embed the question, semantic search skipped")
             embedding = None
         if position == 0:
             main_embedding = embedding
@@ -344,7 +350,7 @@ def _retrieve(queries: list, search_k: int, weights: list, store, keyword_index,
         if keyword_index is not None:
             specific = keyword_index.specific_terms(text) if names_or_years_only else ["(always on)"]
             if not specific:
-                print("[hybrid] no names or years in the question, keyword search skipped")
+                log.debug("No names or years in the question, keyword search skipped")
                 continue
             keyword_ranking = []
             for hit in keyword_index.search(text, k=search_k):
@@ -352,8 +358,8 @@ def _retrieve(queries: list, search_k: int, weights: list, store, keyword_index,
                 keyword_ranking.append(hit["id"])
             rankings.append(keyword_ranking)
             ranking_weights.append(weight)
-            print(f"[hybrid] names/years {specific}: semantic={len(semantic_ranking)} "
-                  f"keyword={len(keyword_ranking)} overlap={len(set(semantic_ranking) & set(keyword_ranking))}")
+            log.debug("Hybrid search: semantic=%d keyword=%d overlap=%d", len(semantic_ranking),
+                      len(keyword_ranking), len(set(semantic_ranking) & set(keyword_ranking)))
 
     if len(rankings) == 1:
         ranking = rankings[0]  # semantic search only, same order as before
@@ -390,7 +396,8 @@ def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str 
 
     Steps 0-3 run before this function returns. The answer is returned as "answer_stream", an
     iterator that yields text pieces as the LLM writes them (the LLM request starts on first read):
-    {"answer_stream", "sources", "structured_sources", "context", "rewritten_query"}
+    {"answer_stream", "sources", "structured_sources", "context", "rewritten_query", "answered_by"}
+    "answered_by" is a list that receives the provider and model when the answer starts.
 
     history: previous turns of the chat, oldest first: [{"question": ..., "answer": ...}, ...]
     workspace: search a user's or guest's own documents instead of the main database
@@ -480,6 +487,7 @@ def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str 
     # 3. Context + sources
     context, sources, structured_sources = build_context(reranked_results, source_url)
 
+    answered_by = []
     if not context:
         # Nothing relevant was found, so no LLM call is needed
         answer_stream = iter([no_context_answer])
@@ -494,7 +502,7 @@ Question: {search_query}"""
         answer_stream = llm.stream([
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user",   "content": user_message},
-        ], model=model, temperature=TEMPERATURE)
+        ], model=model, temperature=TEMPERATURE, on_start=answered_by.append)
 
     return {
         "answer_stream":      answer_stream,
@@ -502,6 +510,7 @@ Question: {search_query}"""
         "structured_sources": structured_sources,
         "context":            context,
         "rewritten_query":    rewritten,
+        "answered_by":        answered_by,
     }
 
 

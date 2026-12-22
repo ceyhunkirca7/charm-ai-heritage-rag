@@ -13,6 +13,7 @@ services:
       SESSION_COOKIE_SECURE: "true" # the site is served over HTTPS
       TRUSTED_PROXY_COUNT: "1"      # Caddy is the one proxy in front of the app
       USER_DATA_DIR: /app/user_data
+      TZ: Europe/Istanbul           # local time in the log
     volumes:
       - ./chroma_db:/app/chroma_db
       - ./keyword_index:/app/keyword_index

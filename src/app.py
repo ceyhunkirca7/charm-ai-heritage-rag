@@ -5,6 +5,8 @@ Exposes the RAG engine as an HTTP API and serves the user interface.
 import os
 import sys
 import json
+import logging
+import logging.handlers
 import shutil
 import threading
 import time
@@ -30,9 +32,34 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 import auth
 import ingest_queue
 import link_download
+import llm_providers
 import web_auth
 import workspaces
 from web_auth import allow, SIGNED_IN
+
+log = logging.getLogger("charm")  # shared by all modules; set up by setup_logging when the server starts
+
+
+def setup_logging(folder):
+    """
+    Dated, one-line log entries on the console and in <folder>/charm.log. The file lies outside the
+    container, so updates keep it; when it reaches 10 MB a new one is started and the last 4 are kept.
+    The log must never contain questions or the names of users' documents (see the privacy notice).
+    """
+    os.makedirs(folder, exist_ok=True)
+    logging.basicConfig(
+        level=logging.WARNING,  # libraries: problems only
+        format="%(asctime)s  %(levelname)-7s  %(module)-18s  %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[logging.StreamHandler(),
+                  logging.handlers.RotatingFileHandler(os.path.join(folder, "charm.log"), maxBytes=10 * 1024 * 1024,
+                                                       backupCount=4, encoding="utf-8")],
+        force=True,
+    )
+    log.setLevel(logging.INFO)
+    for name in ("pdfminer", "pypdf"):  # a warning for every small flaw in a PDF
+        logging.getLogger(name).setLevel(logging.ERROR)
+
 
 app = Flask(__name__)
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
@@ -144,7 +171,7 @@ def _ingest_main_file(path):
         processor = DocumentProcessor(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
         pages = processor.extract_text(path)
         if not pages:
-            print(f"No text could be extracted from '{fname}'.")
+            log.warning("Main database: no text could be extracted from '%s'", fname)
         else:
             chunks = processor.split_documents(pages)
             with _ingest_lock:
@@ -159,8 +186,9 @@ def _ingest_main_file(path):
             with open(LOG_FILE, "a", encoding="utf-8") as f:
                 f.write(fname + "\n")
             stored = True
-    except Exception as e:
-        print(f"Error while ingesting '{fname}': {e}")
+            log.info("Main database: '%s' added (%d chunks)", fname, len(chunks))
+    except Exception:
+        log.exception("Main database: could not add '%s'", fname)
     finally:
         with _ingest_lock:
             if stored:
@@ -217,26 +245,82 @@ def chat():
                                   "You have no documents yet. Upload a PDF or DOCX file in My Documents first.")
         workspace = manager.workspace(user.id)
 
+    # Admins' chats are kept on the server; the other visitors' chats stay in their browsers
+    users = web_auth.store()
+    chat_id = str(data.get("chat_id") or "")
+    keep_chat = user.is_admin and auth.CHAT_ID_RE.match(chat_id)
+    if keep_chat:
+        users.add_chat_message(user.id, chat_id, "user", message)
+
     def generate():
+        started = time.monotonic()
+        first_word = None
+        result = {}
+        answer = ""
+
+        def summary(outcome):
+            """The log line of this question. It never contains the question itself."""
+            waited = f" (first word after {first_word:.1f} s)" if first_word is not None else ""
+            return (f"{outcome} after {time.monotonic() - started:.1f} s{waited} | {user.role} | "
+                    f"{', '.join(result.get('answered_by') or ['no model'])} | "
+                    f"sources: {len(result.get('structured_sources') or [])}")
+
         try:
             from rag_engine import ask_stream
             # Retrieval runs here; the answer is then forwarded piece by piece while the LLM writes it
             result = ask_stream(message, model=model, history=history, workspace=workspace)
             for piece in result["answer_stream"]:
+                if first_word is None:
+                    first_word = time.monotonic() - started
+                answer += piece
                 yield f"data: {json.dumps({'type': 'token', 'content': piece})}\n\n"
 
             # Send sources in a structured format (name + page)
             structured_sources = result.get("structured_sources", [])
+            if keep_chat:
+                users.add_chat_message(user.id, chat_id, "ai", answer, structured_sources)
             yield f"data: {json.dumps({'type': 'sources', 'content': structured_sources})}\n\n"
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
-        except Exception as e:
+            log.info(summary("Question answered"))
+        except GeneratorExit:  # the page was closed or left
+            log.info(summary("Question stopped by the visitor"))
+            raise
+        except llm_providers.AllProvidersFailed as e:  # written for the visitor, e.g. when to try again
+            log.warning("%s: %s", summary("Question not answered"), e)
             yield f"data: {json.dumps({'type': 'error', 'content': str(e)})}\n\n"
+        except Exception:
+            log.exception(summary("Question failed"))  # the details are for the log, not for the visitor
+            yield f"data: {json.dumps({'type': 'error', 'code': 'server_error', 'content': 'Something went wrong on the server.'})}\n\n"
 
     return Response(
         stream_with_context(generate()),
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     )
+
+
+@app.route("/api/chats", methods=["GET", "POST", "PATCH", "DELETE"])
+@app.route("/api/chats/<chat_id>", methods=["GET", "PATCH", "DELETE"])
+@allow("admin")
+def admin_chats(chat_id=None):
+    """The signed-in admin's own chats, the same on every device: one of them, or all without chat_id."""
+    users, owner = web_auth.store(), web_auth.current_user().id
+    data = request.get_json(silent=True) or {}
+    if request.method == "GET":
+        if chat_id:
+            return jsonify(users.chat_messages(owner, chat_id))
+        chats = users.list_chats(owner)
+        if "messages" in request.args:  # for the export
+            for chat in chats:
+                chat["messages"] = users.chat_messages(owner, chat["id"])
+        return jsonify(chats)
+    if request.method == "POST":  # chats the browser kept before they were stored here
+        users.import_chats(owner, data.get("chats") or [])
+    elif request.method == "PATCH":
+        users.archive_chats(owner, bool(data.get("archived")), chat_id)
+    else:
+        users.delete_chats(owner, chat_id)
+    return jsonify({"ok": True})
 
 
 @app.route("/api/serve-doc/<path:filename>")
@@ -333,7 +417,7 @@ def delete_document(filename):
         from keyword_index import KeywordIndex
         KeywordIndex().delete_source(safe_name)
     except Exception as e:
-        print(f"Warning: could not delete '{safe_name}' from the keyword index: {e}")
+        log.warning("Could not delete '%s' from the keyword index: %s", safe_name, e)
 
     # 5. Remove the line from the log file
     if os.path.exists(LOG_FILE):
@@ -607,13 +691,13 @@ def start_background_work():
     users = app.config["USER_STORE"]
     expired = users.purge_expired_guests()
     if expired:
-        print(f"  Deleted {len(expired)} expired guest account(s).")
+        log.info("Deleted %d expired guest account(s)", len(expired))
     # Deletes the workspaces of accounts that are gone (including the guests above), frees the
     # space of deleted vector collections and continues documents left unfinished at the last stop
     summary = workspace_manager().start()
     if summary["removed"] or summary["resumed"]:
-        print(f"  Workspaces: deleted {summary['removed']} of removed accounts, "
-              f"continuing {summary['resumed']} unfinished document(s).")
+        log.info("Workspaces: deleted %d of removed accounts, continuing %d unfinished document(s)",
+                 summary["removed"], summary["resumed"])
     threading.Thread(target=_clean_up_regularly, name="clean-up", daemon=True).start()
 
 
@@ -624,26 +708,23 @@ def _clean_up_regularly():
         try:
             app.config["USER_STORE"].purge_expired_guests()
             workspace_manager().collect_garbage()
-        except Exception as e:
-            print(f"[clean-up] {e}")
+        except Exception:
+            log.exception("Clean-up failed")
 
 
 # ── Entry Point ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    print("=" * 60)
-    print("  Starting the CHaRM-AI web interface...")
+    setup_logging(os.path.join(auth.user_data_dir(), "logs"))
     # DOMAIN is set on the server (Docker behind Caddy), where the site is reached by its domain name
-    print(f"  Open {'https://' + os.environ['DOMAIN'] if os.getenv('DOMAIN') else 'http://localhost:5000'} in your browser")
-    print("  (AI models will be loaded when the first question is asked)")
-    print("=" * 60)
+    log.info("CHaRM-AI started: open %s (the AI models are loaded with the first question)",
+             "https://" + os.environ["DOMAIN"] if os.getenv("DOMAIN") else "http://localhost:5000")
 
     start_background_work()
     users = app.config["USER_STORE"]
     if users.count_admins() == 0:
-        print("  No admin account yet. Create one with:")
-        print("    python scripts/manage_users.py add-admin <name>")
-        print("    (in Docker: docker compose exec app python scripts/manage_users.py add-admin <name>)")
+        log.warning("No admin account yet. Create one with: python scripts/manage_users.py add-admin <name> "
+                    "(in Docker: docker compose exec app python scripts/manage_users.py add-admin <name>)")
 
     # Listen on localhost only by default. On the server the app runs in Docker behind Caddy,
     # which serves it over HTTPS (see README, Deployment), and APP_HOST=0.0.0.0 is set there.

@@ -14,11 +14,14 @@ Providers without credentials in .env are left out of the chain.
 Switching only happens before the first piece of an answer is shown; an answer that breaks off
 halfway is reported as an error rather than restarted on another provider.
 """
+import logging
 import os
 import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+
+log = logging.getLogger("charm")
 
 GPT_OSS_20B  = "openai/gpt-oss-20b"
 GPT_OSS_120B = "openai/gpt-oss-120b"
@@ -120,7 +123,7 @@ def parse_chain(text: str, providers: dict) -> list:
         if name not in providers:
             continue  # not configured in .env
         if model not in providers[name].model_ids:
-            print(f"[llm] Ignoring fallback chain entry {entry!r}: {name} does not serve that model")
+            log.warning("Ignoring fallback chain entry %r: %s does not serve that model", entry, name)
             continue
         if (name, model) not in chain:
             chain.append((name, model))
@@ -134,7 +137,7 @@ def router_from_env():
     if not chain:
         raise ValueError("No LLM provider is configured. Add GROQ_API_KEY and/or "
                          "CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN to your .env file.")
-    print("[llm] Fallback chain: " + " -> ".join(f"{name}/{model}" for name, model in chain))
+    log.info("Fallback chain: %s", " -> ".join(f"{name}/{model}" for name, model in chain))
     return LLMRouter(providers, chain)
 
 
@@ -229,15 +232,15 @@ class LLMRouter:
                 # A request that was already running may fail later with a shorter wait: keep the longer one
                 if until > self._blocked_until.get(key, (0, ""))[0]:
                     self._blocked_until[key] = (until, reason)
-            print(f"[llm] {label}: {reason} ({detail}), skipped for {_format_wait(cooldown)}")
+            log.warning("%s: %s (%s), skipped for %s", label, reason, detail, _format_wait(cooldown))
         else:
-            print(f"[llm] {label}: {reason} ({detail}): {message[:200]}")
+            log.warning("%s: %s (%s): %s", label, reason, detail, message[:200])
         return f"{label}: {reason}"
 
     def _all_failed(self, failures: list) -> AllProvidersFailed:
         waits = [blocked[0] for provider, model in self.attempts("")
                  if (blocked := self._blocked(provider, model))]
-        print("[llm] No provider could answer: " + "; ".join(failures))
+        log.error("No provider could answer: %s", "; ".join(failures) or "all are being skipped")
         if waits:
             return AllProvidersFailed("All AI model providers are over their usage limits right now. "
                                       f"Please try again in about {_format_wait(min(waits))}.")
@@ -253,11 +256,12 @@ class LLMRouter:
         )
 
     # ── Requests ──────────────────────────────────────────
-    def stream(self, messages: list, model: str, temperature: float = 0.0, purpose: str = "answer"):
+    def stream(self, messages: list, model: str, temperature: float = 0.0, on_start=None):
         """
         Yields the answer piece by piece from the first provider that can answer. Being a
         generator, nothing is sent until the first piece is read. The connection is closed when
-        the reader stops early (e.g. the user closed the page).
+        the reader stops early (e.g. the user closed the page). on_start("groq/gpt-oss-20b") is
+        called when the first piece arrives.
         """
         failures = []
         for provider, entry_model in self.attempts(model):
@@ -276,8 +280,8 @@ class LLMRouter:
                         continue
                     piece = getattr(chunk.choices[0].delta, "content", None)
                     if piece:
-                        if not produced:
-                            print(f"[llm] {purpose} by {provider.name}/{entry_model}")
+                        if not produced and on_start:
+                            on_start(f"{provider.name}/{entry_model.split('/')[-1]}")
                         produced = True
                         yield piece
             except Exception as exc:
@@ -292,7 +296,7 @@ class LLMRouter:
 
             if produced:
                 return
-            print(f"[llm] {provider.name}/{entry_model}: empty answer")
+            log.warning("%s/%s: empty answer", provider.name, entry_model)
             failures.append(f"{provider.name}/{entry_model}: empty answer")
 
         if failures and all(f.endswith("empty answer") for f in failures):
@@ -312,7 +316,7 @@ class LLMRouter:
                 failures.append(self._record_failure(provider, entry_model, exc))
                 continue
             if text:
-                print(f"[llm] {purpose} by {provider.name}/{entry_model}")
+                log.debug("%s by %s/%s", purpose, provider.name, entry_model)
                 return text
             failures.append(f"{provider.name}/{entry_model}: empty answer")
         raise self._all_failed(failures)

@@ -9,9 +9,12 @@ Accounts are kept in a small SQLite database (user_data/users.db by default):
   - guest: one click, no password. The account is deleted GUEST_LIFETIME after it was
            created, or when the guest logs out.
 
+The admins' chats are kept here too, so that an account shows the same chats on every device.
+
 Passwords are stored only as salted scrypt hashes (werkzeug.security), never as text.
 This module has no Flask code, so the command-line script uses it directly.
 """
+import json
 import os
 import re
 import secrets
@@ -36,6 +39,7 @@ SESSION_LIFETIME = {                 # seconds a sign-in lasts before the passwo
 }
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
+CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 GUEST_PREFIX = "guest-"             # reserved for generated guest names
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 256
@@ -52,6 +56,24 @@ CREATE TABLE IF NOT EXISTS users (
     session_version INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS users_expires_at ON users (expires_at);
+CREATE TABLE IF NOT EXISTS chats (
+    owner      TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    archived   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (owner, id)
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    number     INTEGER PRIMARY KEY,
+    owner      TEXT NOT NULL,
+    chat_id    TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    sources    TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (owner, chat_id);
 """
 
 # password_hash is read only where the password is checked
@@ -293,7 +315,8 @@ class UserStore:
         return self.get(user.id)
 
     def delete_user(self, user_id):
-        """Deletes the account; returns False if it did not exist."""
+        """Deletes the account and its chats; returns False if it did not exist."""
+        self.delete_chats(user_id)
         with self._db() as conn:
             cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         return cursor.rowcount > 0
@@ -305,6 +328,73 @@ class UserStore:
                 "SELECT id FROM users WHERE role = 'guest' AND expires_at <= ?", (self.clock(),))]
             conn.executemany("DELETE FROM users WHERE id = ?", [(user_id,) for user_id in ids])
         return ids
+
+    # ── Chats ───────────────────────────────────────────────────────────────
+    # Used for admins only: users' and guests' chats stay in their browsers. Every call works on the
+    # chats of one owner, so an account can never reach another account's chats. Times are in
+    # milliseconds and the field names are the ones the web page uses.
+    def list_chats(self, owner):
+        """The owner's chats without their messages, newest first."""
+        with self._db() as conn:
+            rows = conn.execute(
+                "SELECT id, title, created_at, archived, (SELECT COUNT(*) FROM chat_messages m "
+                "WHERE m.owner = chats.owner AND m.chat_id = chats.id) AS count "
+                "FROM chats WHERE owner = ? ORDER BY created_at DESC", (owner,)).fetchall()
+        return [{"id": row["id"], "title": row["title"], "createdAt": row["created_at"],
+                 "archived": bool(row["archived"]), "count": row["count"]} for row in rows]
+
+    def chat_messages(self, owner, chat_id):
+        with self._db() as conn:
+            rows = conn.execute("SELECT role, content, sources, created_at FROM chat_messages "
+                                "WHERE owner = ? AND chat_id = ? ORDER BY number", (owner, chat_id)).fetchall()
+        return [{"role": row["role"], "content": row["content"], "sources": json.loads(row["sources"]),
+                 "ts": row["created_at"]} for row in rows]
+
+    def add_chat_message(self, owner, chat_id, role, content, sources=()):
+        """A question ('user') starts the chat if it is new. An answer ('ai') to a chat that was deleted
+        in the meantime is dropped."""
+        now = self.clock() * 1000
+        with self._db() as conn:
+            if role == "user":
+                title = content if len(content) <= 35 else content[:35] + "…"
+                conn.execute("INSERT OR IGNORE INTO chats (owner, id, title, created_at) VALUES (?, ?, ?, ?)",
+                             (owner, chat_id, title, now))
+            conn.execute("INSERT INTO chat_messages (owner, chat_id, role, content, sources, created_at) "
+                         "SELECT owner, id, ?, ?, ?, ? FROM chats WHERE owner = ? AND id = ?",
+                         (role, content, json.dumps(list(sources)), now, owner, chat_id))
+
+    def import_chats(self, owner, chats):
+        """Takes over chats a browser kept until now; the ones already here are left as they are."""
+        now = self.clock() * 1000
+        with self._db() as conn:
+            for chat in chats:
+                chat_id, messages = str(chat.get("id")), chat.get("messages")
+                if not messages or not CHAT_ID_RE.match(chat_id):
+                    continue
+                added = conn.execute(
+                    "INSERT OR IGNORE INTO chats (owner, id, title, created_at, archived) VALUES (?, ?, ?, ?, ?)",
+                    (owner, chat_id, str(chat.get("title") or "…"), chat.get("createdAt") or now,
+                     bool(chat.get("archived")))).rowcount
+                if added:
+                    conn.executemany(
+                        "INSERT INTO chat_messages (owner, chat_id, role, content, sources, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        [(owner, chat_id, "user" if message.get("role") == "user" else "ai",
+                          str(message.get("content") or ""), json.dumps(message.get("sources") or []),
+                          message.get("ts") or now) for message in messages])
+
+    def archive_chats(self, owner, archived, chat_id=None):
+        """Archives or restores one chat, or all of them when no chat_id is given."""
+        with self._db() as conn:
+            conn.execute("UPDATE chats SET archived = ? WHERE owner = ? AND id = COALESCE(?, id)",
+                         (archived, owner, chat_id))
+
+    def delete_chats(self, owner, chat_id=None):
+        """Deletes one chat, or all of them when no chat_id is given."""
+        with self._db() as conn:
+            conn.execute("DELETE FROM chat_messages WHERE owner = ? AND chat_id = COALESCE(?, chat_id)",
+                         (owner, chat_id))
+            conn.execute("DELETE FROM chats WHERE owner = ? AND id = COALESCE(?, id)", (owner, chat_id))
 
 
 def load_secret_key(data_dir=None):

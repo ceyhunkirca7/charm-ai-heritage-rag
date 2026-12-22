@@ -98,7 +98,7 @@ When a document is added from a link, the server downloads it. Links to local or
 - Wrong passwords, sign-ups and guest sessions are rate-limited per address.
 - Requests sent from other websites are refused (Origin check). A Content-Security-Policy blocks inline scripts and other sites' files, so all icons, fonts and scripts are served from the site itself. HTTPS is enforced (HSTS).
 - Every route states which roles may use it, and a route without that statement is refused for everyone.
-- Chat history stays in the browser. Questions are never written to the server's logs.
+- Users' and guests' chat history stays in their browser. An admin's chats are kept on the server, so the account shows them on every device; other admins cannot see them. Questions are never written to the server's logs.
 - The privacy notice (KVKK) and terms of use are at [/legal](https://charmai.com.tr/legal), in Turkish and English. Signing up requires accepting them.
 
 ---
@@ -129,7 +129,7 @@ The image holds only the code. The databases, the documents and the accounts liv
 ```bash
 git pull && docker compose up -d --build                                  # update to the latest code
 docker compose exec app python scripts/manage_users.py add-admin <name>   # create an admin account
-docker compose logs -f app                                                # follow the logs
+tail -f user_data/logs/charm.log                                          # follow the log
 ```
 
 ---

@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 from typing import List, Dict, Any
@@ -8,6 +9,9 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 import pdfplumber
 import pypdf
 from docx import Document as DocxDocument
+
+log = logging.getLogger("charm")
+
 
 class DocumentProcessor:
     """
@@ -48,7 +52,7 @@ class DocumentProcessor:
         elif ext in (".docx", ".doc"):
             return self.extract_text_from_docx(file_path)
         else:
-            print(f"  [SKIPPED] Unsupported file format: {ext}")
+            log.warning("Skipped a file of an unsupported format: %s", ext)
             return []
 
     def extract_text_from_pdf(self, pdf_path: str) -> List[Dict[str, Any]]:
@@ -61,7 +65,7 @@ class DocumentProcessor:
 
         # Fallback: if pdfplumber extracts nothing, try pypdf
         if not documents:
-            print(f"  [FALLBACK] pdfplumber failed, trying pypdf: {os.path.basename(pdf_path)}")
+            log.info("pdfplumber found no text in %s, trying pypdf", os.path.basename(pdf_path))
             documents = self._read_with_pypdf(pdf_path)
 
         return documents
@@ -87,7 +91,7 @@ class DocumentProcessor:
                     }
                 })
         except Exception as e:
-            print(f"  [DOCX ERROR] {e}")
+            log.warning("Could not read %s: %s", os.path.basename(docx_path), e)
         return documents
 
     def _read_with_pdfplumber(self, pdf_path: str) -> List[Dict[str, Any]]:
@@ -107,7 +111,7 @@ class DocumentProcessor:
                             }
                         })
         except Exception as e:
-            print(f"  [pdfplumber ERROR] {e}")
+            log.warning("pdfplumber could not read %s: %s", os.path.basename(pdf_path), e)
         return documents
 
     def _read_with_pypdf(self, pdf_path: str) -> List[Dict[str, Any]]:
@@ -127,7 +131,7 @@ class DocumentProcessor:
                         }
                     })
         except Exception as e:
-            print(f"  [pypdf ERROR] {e}")
+            log.warning("pypdf could not read %s: %s", os.path.basename(pdf_path), e)
         return documents
 
     def split_documents(self, documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -150,7 +154,7 @@ class DocumentProcessor:
                     "metadata": metadata
                 })
 
-        print(f"Split {len(documents)} pages into {len(chunks)} chunks successfully.")
+        log.debug("Split %d pages into %d chunks", len(documents), len(chunks))
         return chunks
 
 # Test entry point
