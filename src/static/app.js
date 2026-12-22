@@ -424,6 +424,17 @@ function toggleSidebar() {
   sidebar.classList.toggle('expanded');
 }
 
+// Dar ekranda (style.css ile aynı sınır) menü içeriğin üstüne açılır: seçim yapınca ya da dışına dokununca kapanır
+const smallScreen = window.matchMedia('(max-width: 1199px)');
+document.getElementById('hamburger').addEventListener('click', toggleSidebar);
+document.getElementById('sidebar-backdrop').addEventListener('click', toggleSidebar);
+sidebar.addEventListener('click', e => {
+  if (smallScreen.matches && !e.target.closest('.conv-options')
+      && e.target.closest('.conv-item, .new-chat-btn, .sidebar-footer-btn')) {
+    sidebar.classList.remove('expanded');
+  }
+});
+
 // ESC tuşu ile sidebar kapatma (tablet/mobile)
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && sidebar.classList.contains('expanded')) {
@@ -782,7 +793,7 @@ async function sendMessage(text) {
   } finally {
     isLoading = false;
     setInputsDisabled(false);
-    chatInput.focus();
+    if (!smallScreen.matches) chatInput.focus();  // telefonda klavye cevabın üstünü kapatmasın
     scrollToBottom();
   }
 }

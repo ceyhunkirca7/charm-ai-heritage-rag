@@ -390,6 +390,16 @@ class RoleAccessTests(AppTestCase):
                     self.assertNotIn("googleapis", text)
                     self.assertNotIn("unpkg.com", text)
 
+    def test_small_screens_can_open_the_side_menu(self):
+        """The menu holds the chats, My Documents and Settings; the page once came without its button."""
+        for username, password in (("admin1", "admin-pass-1"), ("user1", "user-pass-1")):
+            client = self.app.test_client()
+            self.login(username, password, client=client)
+            html = client.get("/").get_data(as_text=True)
+            with self.subTest(username=username):
+                for element in ("sidebar", "sidebar-backdrop", "hamburger"):
+                    self.assertEqual(html.count(f'id="{element}"'), 1, element)
+
     def test_only_admins_see_the_subtitle(self):
         pages = {"login": (self.client.get("/login"), 0)}
         for name, (username, password, expected) in {"admin": ("admin1", "admin-pass-1", 2),

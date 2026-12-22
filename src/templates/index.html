@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
   <title>CHaRM-AI</title>
   <meta name="description" content="CHaRM-AI: Kültürel miras ve afet risk yönetimi konularında uzmanlaşmış yapay zeka asistanı." />
   <link rel="stylesheet" href="/static/style.css" />
@@ -72,13 +72,21 @@
 
   </aside>
 
+  <!-- Dar ekranda açık menünün arkası: dokununca menü kapanır -->
+  <div id="sidebar-backdrop"></div>
+
   <!-- ══════════════════════════════════════════════
        ANA İÇERİK
   ══════════════════════════════════════════════ -->
   <main id="main-content">
 
+    <!-- Dar ekranda sol menüyü açar -->
+    <button id="hamburger" aria-label="Menü" aria-controls="sidebar">
+      <i data-lucide="menu"></i>
+    </button>
+
     <!-- Top Left Signature -->
-    <div style="position: absolute; top: 20px; left: 30px; text-align: left; font-size: 11px; color: var(--text-muted); opacity: 0.6; line-height: 1.4; pointer-events: none; z-index: 10;">
+    <div class="signature" style="position: absolute; top: 20px; left: 30px; text-align: left; font-size: 11px; color: var(--text-muted); opacity: 0.6; line-height: 1.4; pointer-events: none; z-index: 10;">
       Yildiz Technical University<br>Computer Engineering Dept.<br>
       <strong style="color: var(--text); opacity: 0.8;">Ceyhun Kırca</strong>
     </div>

@@ -242,6 +242,7 @@ body.dark .auth-error { color: #EF9A9A; background: rgba(239, 154, 154, 0.1); }
   .auth-signature { display: none; }
   .auth-wrap { padding-top: 64px; }
   .auth-card { padding: 24px 18px; }
+  .auth-field input { font-size: 16px; }  /* smaller text makes iPhones zoom in */
 }
 
 /* ── Sign-up consent and the links to the privacy notice and terms ── */

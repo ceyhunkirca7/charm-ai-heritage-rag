@@ -664,14 +664,16 @@ html, body {
   #sidebar {
     top: 0; left: 0; bottom: 0;
     border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
-    width: 0;
+    width: min(280px, 85vw);
     transform: translateX(-100%);
-    transition: width var(--transition), transform var(--transition);
+    visibility: hidden;
+    transition: transform var(--transition), visibility var(--transition);
   }
 
   #sidebar.expanded {
-    width: var(--sidebar-w-expanded);
+    width: min(280px, 85vw);
     transform: translateX(0);
+    visibility: visible;
   }
 
   #main-content {
@@ -681,22 +683,28 @@ html, body {
 
   #sidebar.expanded ~ #main-content { left: 0; }
 
-  /* Hamburger overlay */
-  #sidebar.expanded::after {
-    content: '';
+  #sidebar.expanded + #sidebar-backdrop {
+    display: block;
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.25);
-    z-index: -1;
+    background: rgba(0,0,0,0.35);
+    z-index: 90;
   }
+
+  .signature { left: 66px !important; }
+
+  /* İçerik ekrana sığmazsa kaydırılır (sığarsa ortada durur) */
+  #welcome-view { align-items: flex-start; min-height: 0; overflow-y: auto; }
+  #welcome-center { margin: auto; }
 
   /* Hamburger butonu */
   #hamburger {
     display: flex;
-    position: fixed;
+    position: absolute;
     top: 16px; left: 16px;
-    z-index: 200;
+    z-index: 50;
     background: var(--card-bg);
+    color: var(--text);
     border: none;
     border-radius: var(--radius-sm);
     width: 36px; height: 36px;
@@ -706,6 +714,8 @@ html, body {
     box-shadow: 0 1px 6px rgba(0,0,0,0.1);
   }
 }
+
+#sidebar-backdrop { display: none; }
 
 @media (min-width: 1200px) {
   #hamburger { display: none; }
@@ -1576,9 +1586,9 @@ body.dark .doc-delete-btn:hover {
   cursor: pointer;
 }
 .inline-citation:hover {
-  background-color: var(--primary);
+  background-color: var(--text);
   color: white;
-  border-color: var(--primary);
+  border-color: var(--text);
 }
 body.dark .inline-citation {
   background-color: #2D3748;
@@ -1611,4 +1621,40 @@ a.doc-item-name:hover {
   position: relative;
   display: flex;
   flex-direction: column;
+}
+
+/* == TELEFON (<=767px) ve DOKUNMATİK EKRAN ================= */
+@media (max-width: 767px) {
+  .signature,
+  #chat-header { display: none; }
+
+  #hamburger { top: 14px; left: 12px; }
+  #topbar-right { top: 14px; right: 12px; gap: 4px; }
+  .dropdown-panel { position: fixed; top: 60px; right: 12px; max-width: calc(100vw - 24px); }
+  .rag-config-panel { top: 60px; max-height: calc(100vh - 130px); overflow-y: auto; }
+
+  #welcome-view { padding: 68px 14px 20px; }
+  .charm-title { font-size: 30px; }
+  .notes-content:not([hidden]) { max-height: 1500px; }
+
+  #chat-view { padding: 60px 8px 8px; gap: 8px; }
+  #messages { padding: 14px 10px; }
+  .msg { max-width: 94%; }
+  .msg-bubble { padding: 11px 13px; }
+  .composer-wrap { padding: 10px 12px 8px; }
+
+  .settings-section { padding-left: 16px; padding-right: 16px; }
+
+  /* iPhone, yazısı 16 pikselden küçük alanlara dokununca sayfayı yakınlaştırır */
+  .composer-input,
+  .search-box input,
+  .model-selector,
+  #ws-link-input { font-size: 16px; }
+  #url-input { font-size: 16px !important; }
+}
+
+/* Dokunmatikte "üstüne gelme" yoktur: gizli butonlar hep görünür */
+@media (hover: none) {
+  #sidebar.expanded .conv-opt-btn,
+  .doc-delete-btn { opacity: 1; }
 }
