@@ -26,6 +26,7 @@ LINK_DOWNLOADS_PER_HOUR = 20          # documents an account may add from links 
 # Questions in an hour; admins have no limit. The limit per address counts all its users and guests
 # together, so that starting new guest sessions does not get around the limit per account.
 QUESTIONS_PER_HOUR = {"guest": 50, "user": 100, "address": 200}
+RATINGS_PER_HOUR = 200                # likes and dislikes of an account in an hour
 ANYONE = "anyone"                     # no sign-in needed
 SIGNED_IN = ("admin", "user", "guest")
 
@@ -136,6 +137,7 @@ def reset_limits(app, clock=time.time):
         "register":   SlidingWindowLimiter(5, 3600, clock),      # sign-ups per address
         "guest":      SlidingWindowLimiter(20, 3600, clock),     # guest sessions per address
         "link":       SlidingWindowLimiter(LINK_DOWNLOADS_PER_HOUR, 3600, clock),  # link downloads per account
+        "feedback":   SlidingWindowLimiter(RATINGS_PER_HOUR, 3600, clock),  # ratings per account
         **{f"ask_{who}": SlidingWindowLimiter(limit, 3600, clock) for who, limit in QUESTIONS_PER_HOUR.items()},
     }
 
@@ -164,11 +166,19 @@ def error(status, code, message):
 def count_link_download(account_id):
     """Counts one document added from a link. Each link makes the server connect somewhere, so an
     account may add only LINK_DOWNLOADS_PER_HOUR per hour: returns a 429 response once it has, else None."""
-    limiter = _limits()["link"]
-    wait = limiter.retry_after(account_id)
+    return _count("link", account_id)
+
+
+def count_rating(account_id):
+    return _count("feedback", account_id)
+
+
+def _count(name, key):
+    limiter = _limits()[name]
+    wait = limiter.retry_after(key)
     if wait:
         return _too_many(wait)
-    limiter.hit(account_id)
+    limiter.hit(key)
     return None
 
 

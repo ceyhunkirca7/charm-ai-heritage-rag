@@ -9,6 +9,7 @@ database or network are used.
 Run from the project root:
     python -m unittest discover -s tests -v
 """
+import csv
 import io
 import logging
 import os
@@ -673,6 +674,84 @@ class AdminChatTests(AppTestCase):
         self.assertEqual(self.store.list_chats(self.admin.id), [])
         self.assertEqual(self.store.chat_messages(self.admin.id, "1"), [])
         self.assertEqual(self.ids(self.other_admin), ["1"])
+
+
+class SearchSettingsTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(web_app._apply_rag_config, web_app._rag_config())
+        self.login("admin1", "admin-pass-1")
+
+    def test_settings_survive_a_restart(self):
+        defaults = web_app._rag_config()
+        changed = {"use_reranker": True, "use_hybrid": False, "reranker_model": "BAAI/bge-reranker-base", "initial_top_k": 30,
+                   "top_k": 7, "temperature": 0.3, "score_threshold": -1.0}
+        self.assertEqual(self.client.post("/api/rag-config", json=changed).status_code, 200)
+        web_app._apply_rag_config(defaults)  # what a restart does
+        with self.assertLogs("charm", "INFO"):
+            web_app._load_rag_config()
+        self.assertEqual(self.client.get("/api/rag-config").get_json(), changed)
+
+    def test_start_without_or_with_damaged_settings_uses_the_defaults(self):
+        defaults = web_app._rag_config()
+        web_app._load_rag_config()
+        self.store.set_setting("rag_config", {"top_k": "many"})
+        with self.assertLogs("charm", "ERROR"):
+            web_app._load_rag_config()
+        self.assertEqual(web_app._rag_config(), defaults)
+
+
+class FeedbackTests(AppTestCase):
+    def rate(self, rating, client=None, **changes):
+        body = {"question": "q", "answer": "a", "sources": "[1] x.pdf, 4", "rating": rating, **changes}
+        return (client or self.client).post("/api/feedback", json=body)
+
+    def ratings(self):
+        return [(row["role"], row["question"], row["rating"]) for row in self.store.list_feedback()]
+
+    def test_every_account_can_rate_change_and_take_back(self):
+        for role, sign_in in (("admin", lambda: self.login("admin1", "admin-pass-1")),
+                              ("user", lambda: self.login("user1", "user-pass-1")), ("guest", self.login_guest)):
+            with self.subTest(role=role):
+                sign_in()
+                self.assertEqual(self.rate("like").status_code, 200)
+                self.rate("dislike")
+                self.assertEqual(self.ratings(), [(role, "q", "dislike")])
+                self.rate(None)
+                self.assertEqual(self.ratings(), [])
+
+    def test_ratings_survive_the_account(self):
+        self.login_guest()
+        self.rate("dislike")
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.ratings(), [("guest", "q", "dislike")])
+
+    def test_only_admins_can_download_them(self):
+        self.login("user1", "user-pass-1")
+        self.rate("dislike", question="=1+1", answer="çok; satırlı\ncevap")
+        self.assertError(self.client.get("/api/feedback"), 403, "forbidden")
+        self.login("admin1", "admin-pass-1")
+        response = self.client.get("/api/feedback")
+        self.assertIn("attachment", response.headers["Content-Disposition"])
+        rows = list(csv.reader(io.StringIO(response.data.decode("utf-8-sig"), newline=""), delimiter=";"))
+        self.assertEqual(rows[1][1:], ["dislike", "user", "'=1+1", "çok; satırlı\ncevap", "[1] x.pdf, 4"])
+
+    def test_an_admins_rating_is_shown_on_every_device(self):
+        self.login("admin1", "admin-pass-1")
+        for question in ("q", "other"):
+            self.store.add_chat_message(self.admin.id, "1", "user", question)
+            self.store.add_chat_message(self.admin.id, "1", "ai", "a")
+        self.rate("like")
+        self.assertEqual([m.get("feedback") for m in self.client.get("/api/chats/1").get_json()],
+                         [None, "like", None, None])
+
+    def test_invalid_and_too_many_ratings_are_refused(self):
+        self.login("user1", "user-pass-1")
+        for changes in ({"rating": "great"}, {"question": ""}, {"answer": ""}, {"answer": "a" * 100_001}):
+            self.assertError(self.rate(**{"rating": "like", **changes}), 400, "invalid_feedback")
+        for _ in range(web_auth.RATINGS_PER_HOUR):
+            self.rate("like")
+        self.assertError(self.rate("like"), 429, "too_many_attempts")
 
 
 class QuestionLimitTests(AppTestCase):

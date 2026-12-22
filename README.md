@@ -25,7 +25,8 @@ Everything except answer generation runs on our own server: the documents, both 
 
 ## 🔎 How a question is answered
 ```text
-question ──► follow-up? rewrite it into a standalone question          (gpt-oss-20b, only when needed)
+question ──► small talk? answer it at once, without searching           (short messages only)
+        ──► follow-up? rewrite it into a standalone question          (gpt-oss-20b, only when needed)
         ──► semantic search: bge-m3 embedding ──► ChromaDB
         ──► keyword search: BM25 in SQLite FTS5                         (only if the question has a name or a year)
         ──► merge both rankings (Reciprocal Rank Fusion)
@@ -98,7 +99,7 @@ When a document is added from a link, the server downloads it. Links to local or
 - Wrong passwords, sign-ups and guest sessions are rate-limited per address. Users and guests also have an hourly question limit, so nobody can use up the language model's free quota with automated questions.
 - Requests sent from other websites are refused (Origin check). A Content-Security-Policy blocks inline scripts and other sites' files, so all icons, fonts and scripts are served from the site itself. HTTPS is enforced (HSTS).
 - Every route states which roles may use it, and a route without that statement is refused for everyone.
-- Users' and guests' chat history stays in their browser. An admin's chats are kept on the server, so the account shows them on every device; other admins cannot see them. Questions are never written to the server's logs.
+- Users' and guests' chat history stays in their browser. An admin's chats are kept on the server, so the account shows them on every device; other admins cannot see them. Only when someone likes or dislikes an answer is that question and answer stored, for the admins to review. Questions are never written to the server's logs.
 - The privacy notice (KVKK) and terms of use are at [/legal](https://charmai.com.tr/legal), in Turkish and English. Signing up requires accepting them.
 
 ---

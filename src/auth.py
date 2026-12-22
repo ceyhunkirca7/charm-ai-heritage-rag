@@ -76,6 +76,20 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (owner, chat_id);
+CREATE TABLE IF NOT EXISTS feedback (
+    owner      TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    question   TEXT NOT NULL,
+    answer     TEXT NOT NULL,
+    sources    TEXT NOT NULL,
+    rating     TEXT NOT NULL CHECK (rating IN ('like', 'dislike')),
+    created_at REAL NOT NULL,
+    PRIMARY KEY (owner, question, answer)
+);
+CREATE TABLE IF NOT EXISTS settings (
+    name  TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 # password_hash is read only where the password is checked
@@ -353,6 +367,33 @@ class UserStore:
             conn.executemany("DELETE FROM users WHERE id = ?", [(user_id,) for user_id in ids])
         return ids
 
+    # ── Settings of the site ────────────────────────────────────────────────
+    def get_setting(self, name):
+        with self._db() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def set_setting(self, name, value):
+        with self._db() as conn:
+            conn.execute("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", (name, json.dumps(value)))
+
+    # ── Feedback ────────────────────────────────────────────────────────────
+    # Likes and dislikes of all accounts. They stay when the account is deleted (guests last a day only).
+    def set_feedback(self, user, question, answer, sources, rating):
+        """Keeps one rating ('like' or 'dislike') per answer; None takes it back."""
+        with self._db() as conn:
+            if rating is None:
+                conn.execute("DELETE FROM feedback WHERE owner = ? AND question = ? AND answer = ?",
+                             (user.id, question, answer))
+            else:
+                conn.execute("INSERT OR REPLACE INTO feedback (owner, role, question, answer, sources, rating, created_at) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             (user.id, user.role, question, answer, sources, rating, self.clock()))
+
+    def list_feedback(self):
+        with self._db() as conn:
+            return [dict(row) for row in conn.execute("SELECT * FROM feedback ORDER BY created_at DESC")]
+
     # ── Chats ───────────────────────────────────────────────────────────────
     # Used for admins only: users' and guests' chats stay in their browsers. Every call works on the
     # chats of one owner, so an account can never reach another account's chats. Times are in
@@ -371,8 +412,18 @@ class UserStore:
         with self._db() as conn:
             rows = conn.execute("SELECT role, content, sources, created_at FROM chat_messages "
                                 "WHERE owner = ? AND chat_id = ? ORDER BY number", (owner, chat_id)).fetchall()
-        return [{"role": row["role"], "content": row["content"], "sources": json.loads(row["sources"]),
-                 "ts": row["created_at"]} for row in rows]
+            ratings = {(row["question"], row["answer"]): row["rating"] for row in conn.execute(
+                "SELECT question, answer, rating FROM feedback WHERE owner = ?", (owner,))}
+        messages, question = [], None
+        for row in rows:
+            message = {"role": row["role"], "content": row["content"], "sources": json.loads(row["sources"]),
+                       "ts": row["created_at"]}
+            if row["role"] == "user":
+                question = row["content"]
+            elif (question, row["content"]) in ratings:
+                message["feedback"] = ratings[question, row["content"]]
+            messages.append(message)
+        return messages
 
     def add_chat_message(self, owner, chat_id, role, content, sources=()):
         """A question ('user') starts the chat if it is new. An answer ('ai') to a chat that was deleted

@@ -13,7 +13,7 @@ const i18n = {
     note_1_link: "buraya tıklayın",
     note_sources: "Cevaptaki kaynaklara tıklayarak belgeyi açabilirsiniz.",
     note_chats: "Sohbet geçmişiniz yalnızca bu tarayıcıda saklanır, başka cihazlarda görünmez.",
-    note_chats_admin: "Sohbetleriniz hesabınızda saklanır: aynı hesapla girdiğiniz her cihazda görünür, başka hesaplar göremez.",
+    note_chats_admin: "Sohbetleriniz hesabınızda saklanır: aynı hesapla girdiğiniz her cihazda görünür, başka hesaplar göremez. Beğendiğiniz ya da beğenmediğiniz cevapları diğer yöneticiler de görebilir.",
     note_2: "Sağ üstteki ayar simgesinden Top K, eşik ve Reranker gibi arama ayarlarını değiştirebilirsiniz.",
     note_3: "Reranker doğru belgeyi bulma başarısını artırır ama cevabı yavaşlatır. Hafif model daha hızlı, ağır model daha isabetlidir.",
     note_4: "Veritabanı menüsünden dosya yükleyebilir ya da PDF linki yapıştırabilirsiniz. Büyük belgelerin işlenmesi uzun sürebilir.",
@@ -40,6 +40,8 @@ const i18n = {
     dark_mode_desc: "Koyu renk temasına geç",
     chats: "Sohbetler",
     export_desc: "Tüm sohbet geçmişini JSON olarak indir",
+    feedback: "Cevap Değerlendirmeleri",
+    feedback_desc: "Tüm hesapların beğendiği ve beğenmediği cevapları Excel için indir",
     download: "İndir",
     archive_all: "Tüm Sohbetleri Arşivle",
     archive_desc: "Sohbetleri gizle ama silme",
@@ -58,7 +60,6 @@ const i18n = {
     reranker_heavy: "BGE-v2-m3 (Ağır)",
     reranker_light: "MiniLM-L6 (Hafif)",
     top_k_llm: "Top K <span class=\"config-hint\">(LLM'e giden)</span>",
-    initial_top_k_hint: "(Sadece Rerank modunda işlevli)",
     paste_url_placeholder: "PDF Linki Yapıştır (Örn: https://whc.unesco.org/...)",
     upload_url_btn: "Linkten Yükle",
     upload_warning: "Bu işlem normal bir dosya yüklemesi değildir. Dosyalar yapay zeka için yüzlerce parçaya (chunk) bölünür ve matematiksel vektörleri hesaplanır. Dosya boyutuna göre uzun sürebilir.",
@@ -184,7 +185,7 @@ const i18n = {
     note_1_link: "click here",
     note_sources: "Click the sources in an answer to open the document.",
     note_chats: "Your chat history is kept only in this browser and does not appear on other devices.",
-    note_chats_admin: "Your chats are kept in your account: they appear on every device you sign in on, and other accounts cannot see them.",
+    note_chats_admin: "Your chats are kept in your account: they appear on every device you sign in on, and other accounts cannot see them. Answers you like or dislike are also visible to the other administrators.",
     note_2: "Use the settings icon at the top right to change search settings such as Top K, the threshold and the Reranker.",
     note_3: "The Reranker finds the right documents more often but makes answers slower. The light model is faster, the heavy one is more precise.",
     note_4: "In the Database menu you can upload files or paste a PDF link. Large documents can take a long time to process.",
@@ -211,6 +212,8 @@ const i18n = {
     dark_mode_desc: "Switch to dark color theme",
     chats: "Chats",
     export_desc: "Download all chat history as JSON",
+    feedback: "Answer Ratings",
+    feedback_desc: "Download the answers liked and disliked by all accounts, for Excel",
     download: "Download",
     archive_all: "Archive All Chats",
     archive_desc: "Hide chats without deleting",
@@ -229,7 +232,6 @@ const i18n = {
     reranker_heavy: "BGE-v2-m3 (Heavy)",
     reranker_light: "MiniLM-L6 (Light)",
     top_k_llm: "Top K <span class=\"config-hint\">(To LLM)</span>",
-    initial_top_k_hint: "(Only active in Rerank mode)",
     paste_url_placeholder: "Paste PDF Link (e.g., https://whc.unesco.org/...)",
     upload_url_btn: "Upload from Link",
     upload_warning: "This is not a regular file upload. Documents are split into hundreds of chunks and mathematical vectors are calculated. This process may take a while depending on file size.",
@@ -560,10 +562,12 @@ function buildChatHistory(conv, maxTurns = 3) {
 
 function addMessageToConv(convId, role, content, sources = []) {
   const conv = conversations.find(c => c.id === convId);
+  const message = { role, content, sources, ts: Date.now() };
   if (conv) {
-    conv.messages.push({ role, content, sources, ts: Date.now() });
+    conv.messages.push(message);
     saveConversations();
   }
+  return message;
 }
 
 function renderConvList(filter = '') {
@@ -641,7 +645,7 @@ async function openConversation(id) {
 
   // Mesajları render et
   messagesEl.innerHTML = '';
-  conv.messages.forEach(m => appendMessageBubble(m.role, m.content, m.sources || []));
+  conv.messages.forEach((m, i) => appendMessageBubble(m.role, m.content, m.sources || [], m, conv.messages[i - 1]?.content));
 
   renderConvList(convSearch.value);
   scrollToBottom();
@@ -863,7 +867,7 @@ async function sendMessage(text) {
 
           } else if (data.type === 'done') {
             // Konuşmayı kaydet
-            addMessageToConv(convId, 'ai', aiText, aiSources);
+            const aiMessage = addMessageToConv(convId, 'ai', aiText, aiSources);
             // Beklerken başka sohbete gidip dönüldüyse balon artık sayfada değildir
             if (!aiBubble.isConnected && activeConvId === convId) openConversation(convId);
             // Metin tamamen bittikten sonra kaynakları TEKRAR renderla (Başlıkların çıkması için)
@@ -871,7 +875,7 @@ async function sendMessage(text) {
               renderSources(aiBubble, aiSources, aiText);
             }
             // Like/Dislike ekle
-            renderActions(aiBubble);
+            if (aiText) renderActions(aiBubble, aiMessage, text);
             if (window.lucide) lucide.createIcons();
             // Bildirim ekle (süreyle birlikte)
             const _elapsed = ((Date.now() - _reqStart) / 1000).toFixed(1);
@@ -943,7 +947,8 @@ function formatMessageContent(content, sources) {
   return html;
 }
 
-function appendMessageBubble(role, content, sources) {
+// message ve question yalnızca kayıtlı cevaplarda verilir: hata mesajları beğenilemez
+function appendMessageBubble(role, content, sources, message = null, question = '') {
   const div = document.createElement('div');
   div.className = `msg msg-${role}`;
 
@@ -956,8 +961,8 @@ function appendMessageBubble(role, content, sources) {
   if (role === 'ai' && sources && sources.length > 0) {
     renderSources(div, sources, content);
   }
-  if (role === 'ai' && content) {
-    renderActions(div);
+  if (role === 'ai' && content && message && question) {
+    renderActions(div, message, question);
     if (window.lucide) lucide.createIcons();
   }
 
@@ -965,7 +970,7 @@ function appendMessageBubble(role, content, sources) {
   return div;
 }
 
-function renderActions(parentEl) {
+function renderActions(parentEl, message, question) {
   // Varsa eski actions kaldır
   parentEl.querySelectorAll('.msg-actions').forEach(el => el.remove());
 
@@ -975,18 +980,38 @@ function renderActions(parentEl) {
   const likeBtn = makeActionBtn('thumbs-up', 'Beğen');
   const dislikeBtn = makeActionBtn('thumbs-down', 'Beğenme');
 
-  // Toggle mantığı: 2. tıklamada kaldır
-  [likeBtn, dislikeBtn].forEach((btn, i) => {
-    const other = i === 0 ? dislikeBtn : likeBtn;
-    btn.addEventListener('click', () => {
-      if (btn.classList.contains('active')) {
-        btn.classList.remove('active');
-      } else {
-        btn.classList.add('active');
-        other.classList.remove('active');
-      }
-    });
-  });
+  const show = () => {
+    likeBtn.classList.toggle('active', message.feedback === 'like');
+    dislikeBtn.classList.toggle('active', message.feedback === 'dislike');
+  };
+  show();
+
+  // Sunucuya kaydedilir; aynı düğmeye ikinci tıklama geri alır
+  const rate = async rating => {
+    const before = message.feedback || null;
+    message.feedback = before === rating ? null : rating;
+    show();
+    likeBtn.disabled = dislikeBtn.disabled = true;
+    try {
+      const resp = await apiFetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question, answer: message.content, rating: message.feedback,
+          sources: (message.sources || []).map((s, i) => `[${i + 1}] ${s.name}, ${s.page}`).join('\n')
+        })
+      });
+      if (!resp.ok) throw new Error(await readErrorMessage(resp));
+      saveConversations();
+    } catch (err) {
+      message.feedback = before;
+      show();
+      showToast(`${t('error')}: ${err.message}`);
+    }
+    likeBtn.disabled = dislikeBtn.disabled = false;
+  };
+  likeBtn.addEventListener('click', () => rate('like'));
+  dislikeBtn.addEventListener('click', () => rate('dislike'));
 
   actions.appendChild(likeBtn);
   actions.appendChild(dislikeBtn);
@@ -1008,12 +1033,12 @@ function renderSources(parentEl, sources, aiText = "") {
   // Hangi kaynakların metinde geçtiğini bul
   const citedIndices = new Set();
   replaceCitations(aiText || '', sources.length, (label, idx) => { citedIndices.add(idx); return label; });
+  if (citedIndices.size === 0) return;  // cevapta hiç kaynak yok (ör. selamlaşma): getirilen belgeler gösterilmez
 
   const usedSources = [];
   const unusedSources = [];
   sources.forEach((src, idx) => {
-    // Model hiç kaynak göstermemişse veya kaynağı göstermişse "used" listesine al
-    if (citedIndices.size === 0 || citedIndices.has(idx)) {
+    if (citedIndices.has(idx)) {
       usedSources.push({ ...src, originalIdx: idx });
     } else {
       unusedSources.push({ ...src, originalIdx: idx });
@@ -1034,7 +1059,7 @@ function renderSources(parentEl, sources, aiText = "") {
     if (srcArr.length === 0) return;
 
     // Eğer ayrım varsa başlık ekle
-    if (citedIndices.size > 0 && unusedSources.length > 0) {
+    if (unusedSources.length > 0) {
       const titleEl = document.createElement('div');
       titleEl.className = 'source-section-title';
       titleEl.style.cssText = 'font-size: 0.75rem; font-weight: 600; color: var(--text-muted); margin: 8px 0 4px 0; text-transform: uppercase; letter-spacing: 0.5px;';
@@ -2115,6 +2140,7 @@ async function loadRagConfig() {
     }
 
     function updateThresholdUI(isReranker, forceReset = false) {
+      document.getElementById('cfg-initial-k-row').style.display = isReranker ? '' : 'none';
       const thr = document.getElementById('cfg-threshold');
       const thrVal = document.getElementById('cfg-threshold-val');
       if (isReranker) {

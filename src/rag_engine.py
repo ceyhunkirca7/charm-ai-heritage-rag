@@ -45,6 +45,7 @@ HYBRID_ONLY_WITH_NAMES_OR_YEARS = True
 # Conversation memory: a follow-up that cannot be understood on its own ("what about 2014?") is
 # rewritten into a standalone question before searching. Standalone questions are never changed.
 USE_CONVERSATION_MEMORY = True
+SMALL_TALK_MAX_CHARS    = 80    # only messages this short are checked for small talk (one extra, short LLM call)
 MEMORY_TURNS            = 3     # previous question/answer pairs the rewriter sees
 MEMORY_QUESTION_CHARS   = 500   # previous questions/answers are shortened to keep the extra call small
 MEMORY_ANSWER_CHARS     = 600
@@ -63,7 +64,7 @@ TEMPERATURE     = 0.0
 SCORE_THRESHOLD = -2.0 if USE_RERANKER else 0.50
 # ───────────────────────────────────────────────────────────
 
-SYSTEM_PROMPT = """Use the provided context documents to answer the user's question as thoroughly and accurately as possible.
+SYSTEM_PROMPT = """You are CHaRM-AI, an assistant that answers questions from a collection of documents. You run on gpt-oss, an open-weight model of OpenAI. Use the provided context documents to answer the user's question as thoroughly and accurately as possible.
 
 Follow these steps:
 1. Carefully read all context documents provided below.
@@ -74,6 +75,27 @@ Follow these steps:
 6. Cite sources inline using the EXACT Source ID and Page numbers provided in the context headers (e.g. [Source 1, Page 55], [Source 3, Page 11]). DO NOT create your own numbering system.
 7. Do NOT include a 'Sources:' section at the end of your response. The interface displays sources automatically.
 8. If the question asks for a specific number (e.g., "three most common"), limit your output to exactly that number of items.
+9. Always answer in the language of the user's question, even when the documents are in another language.
+10. If the message is small talk or is about you (e.g. "hello", "how are you", "which model are you"), ignore the context documents and cite nothing. Reply in one or two friendly sentences and add that you are an assistant for questions about the documents. If asked which model you are, name gpt-oss and never claim to be another model.
+"""
+
+
+SMALL_TALK_PROMPT = """You are CHaRM-AI, an assistant that answers questions from a collection of documents (cultural heritage, disaster risk, or documents the user uploaded). You run on gpt-oss, an open-weight model of OpenAI. Decide whether the user's message is only small talk or a question about you.
+
+Reply in exactly one of these two forms and nothing else:
+SEARCH
+REPLY: <your reply>
+
+Rules:
+1. The default is SEARCH. Use it for every message that asks for information, names a topic, place or document, asks for a task, or continues an earlier topic ("devam et", "peki tehditler?", "why?", "bana yemek tarifi ver"), and whenever you are not sure.
+2. Use REPLY only for greetings, thanks, goodbyes, "how are you", and questions about you (who you are, what you can do, which model you are).
+3. The reply is one or two friendly sentences in the SAME language as the message (English message, English reply). Say in it that you answer questions about the documents; do not promise other abilities. Never claim to be a model other than gpt-oss.
+
+Examples:
+"selam nasılsın?" -> REPLY: Selam, iyiyim, teşekkür ederim! Ben belgelerle ilgili sorularınızı yanıtlayan bir asistanım, nasıl yardımcı olabilirim?
+"which model are you?" -> REPLY: I run on gpt-oss, an open-weight model of OpenAI. I answer questions about the documents in this system.
+"thank you" -> REPLY: You're welcome! I'm here if you have more questions about the documents.
+"Göreme" -> SEARCH
 """
 
 
@@ -256,6 +278,20 @@ def _clean_history(history) -> list:
     return turns
 
 
+def _small_talk_reply(query: str, llm):
+    """The reply to a greeting or a question about the assistant itself, which needs no documents;
+    None for everything else and when anything goes wrong, so the documents are searched as usual."""
+    if len(query) > SMALL_TALK_MAX_CHARS or re.search(r"\d", query):
+        return None
+    try:
+        reply = llm.complete([{"role": "system", "content": SMALL_TALK_PROMPT}, {"role": "user", "content": query}],
+                             model=REWRITE_MODEL, temperature=0.0, purpose="small talk check")
+    except Exception as e:
+        log.warning("Small talk check failed, searching the documents: %s", e)
+        return None
+    return reply[len("REPLY:"):].strip() or None if reply.upper().startswith("REPLY:") else None
+
+
 def _rewrite_follow_up(query: str, history, llm) -> str:
     """
     Returns a standalone version of a follow-up question that cannot be understood without the
@@ -368,8 +404,26 @@ def _retrieve(queries: list, search_k: int, weights: list, store, keyword_index,
     return ranking, candidates, main_embedding
 
 
-NO_CONTEXT_ANSWER = "No relevant documents were found in the database for your query."
-NO_WORKSPACE_CONTEXT_ANSWER = "No relevant passages were found in your documents for this question."
+# (Turkish, English)
+NO_CONTEXT_ANSWER = ("Veritabanında sorunuzla ilgili bir belge bulunamadı.",
+                     "No relevant documents were found in the database for your query.")
+NO_WORKSPACE_CONTEXT_ANSWER = ("Belgelerinizde bu soruyla ilgili bir bölüm bulunamadı.",
+                               "No relevant passages were found in your documents for this question.")
+TURKISH_WORDS = set("""ve ile için hakkında bir bu şu ne nedir neler nelerdir nasıl nasil neden niçin niye hangi hangileri kim
+    kaç nerede nerededir var mı mi mu mü mıdır midir göre olan olarak bana bilgi ver anlat açıkla listele özetle
+    selam merhaba sen ben siz naber iyi evet hayır tamam""".split())
+ENGLISH_WORDS = set("""the of and or to in for with about what which who when where why how is are was were do does did can
+    there any me tell explain list give summarize describe""".split())
+
+
+def _is_turkish(question):
+    """Judged by the common words; only without any of them by the letters, because English questions
+    contain Turkish place names too (Göreme)."""
+    words = re.findall(r"\w+", question.replace("İ", "i").lower())
+    turkish, english = (sum(word in known for word in words) for known in (TURKISH_WORDS, ENGLISH_WORDS))
+    if turkish != english:
+        return turkish > english
+    return bool(re.search("[çğıöşü]", question.replace("İ", "ı").lower()))
 
 
 def ask(query: str, top_k: int = None, initial_k: int = None, model: str = None, history: list = None,
@@ -388,6 +442,7 @@ def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str 
                workspace=None) -> dict:
     """
     Full RAG pipeline with a streamed answer:
+    Small talk ("hello", "which model are you?") is answered at once, without the steps below.
     0. Follow-up rewriting (only for questions that cannot be understood without the history)
     1. Candidate retrieval: semantic search (+ keyword search fused with RRF when USE_HYBRID is on)
     2. Reranking (high precision, when USE_RERANKER is on)
@@ -416,6 +471,11 @@ def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str 
 
     # LLM providers (Cloudflare / Groq fallback chain); fails early if none is configured in .env
     llm = _get_llm()
+
+    small_talk = _small_talk_reply(query, llm)
+    if small_talk:
+        return {"answer_stream": iter([small_talk]), "sources": [], "structured_sources": [], "context": "",
+                "rewritten_query": None, "answered_by": ["small talk"]}
 
     # 0. Conversation memory: a follow-up such as "what about 2014?" becomes a standalone question.
     # Only then is the original wording searched too, at a lower weight, as a safety net in case
@@ -490,13 +550,15 @@ def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str 
     answered_by = []
     if not context:
         # Nothing relevant was found, so no LLM call is needed
-        answer_stream = iter([no_context_answer])
+        answer_stream = iter([no_context_answer[0 if _is_turkish(query) else 1]])
     else:
         # 4. Build the prompt (the standalone question, so the answer model needs no history)
         user_message = f"""Context Documents:
 {context}
 
 Question: {search_query}"""
+        if _is_turkish(query):  # the documents are mostly English and the model tends to follow them
+            user_message += "\n\n(Answer in Turkish. Cite every fact taken from the documents as [Source N, Page N].)"
 
         # 5. LLM call, streamed; the first provider in the fallback chain that can answer is used
         answer_stream = llm.stream([

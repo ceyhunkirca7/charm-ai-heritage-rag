@@ -4,6 +4,8 @@ Exposes the RAG engine as an HTTP API and serves the user interface.
 """
 import os
 import sys
+import csv
+import io
 import json
 import logging
 import logging.handlers
@@ -327,6 +329,41 @@ def admin_chats(chat_id=None):
     return jsonify({"ok": True})
 
 
+@app.route("/api/feedback", methods=["POST"])
+@allow(*SIGNED_IN)
+def rate_answer():
+    """Like or dislike of an answer; rating null takes it back."""
+    user = web_auth.current_user()
+    data = request.get_json(silent=True) or {}
+    question, answer, sources = (str(data.get(key) or "") for key in ("question", "answer", "sources"))
+    rating = data.get("rating")
+    if (rating not in ("like", "dislike", None) or not question or not answer
+            or len(question) + len(answer) + len(sources) > 100_000):
+        return web_auth.error(400, "invalid_feedback", "Invalid rating.")
+    refused = web_auth.count_rating(user.id)
+    if refused:
+        return refused
+    web_auth.store().set_feedback(user, question, answer, sources, rating)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/feedback", methods=["GET"])
+@allow("admin")
+def download_feedback():
+    """All ratings as a table for Excel (its Turkish version expects semicolons)."""
+    def cell(text):  # text starting with one of these would run as a formula in Excel
+        return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+    out = io.StringIO()
+    table = csv.writer(out, delimiter=";")
+    table.writerow(["date", "rating", "account type", "question", "answer", "sources"])
+    for row in web_auth.store().list_feedback():
+        table.writerow([time.strftime("%Y-%m-%d %H:%M", time.localtime(row["created_at"])), row["rating"], row["role"],
+                        cell(row["question"]), cell(row["answer"]), cell(row["sources"])])
+    return Response("\ufeff" + out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename=charm-ai-feedback-{time.strftime('%Y-%m-%d')}.csv"})
+
+
 @app.route("/api/serve-doc/<path:filename>")
 @allow("admin")
 def serve_document(filename):
@@ -629,9 +666,13 @@ def request_too_large(error):
 @app.route("/api/rag-config", methods=["GET"])
 @allow("admin")
 def get_rag_config():
-    """Returns the current RAG configuration."""
+    return jsonify(_rag_config())
+
+
+def _rag_config():
+    """The current RAG configuration; it applies to the questions of all accounts."""
     import rag_engine
-    return jsonify({
+    return {
         "use_reranker":    rag_engine.USE_RERANKER,
         "use_hybrid":      rag_engine.USE_HYBRID,
         "reranker_model":  rag_engine.RERANKER_MODEL,
@@ -639,15 +680,31 @@ def get_rag_config():
         "top_k":          rag_engine.TOP_K,
         "temperature":    rag_engine.TEMPERATURE,
         "score_threshold": rag_engine.SCORE_THRESHOLD,
-    })
+    }
 
 
 @app.route("/api/rag-config", methods=["POST"])
 @allow("admin")
 def set_rag_config():
-    """Updates RAG parameters at runtime."""
+    """Updates RAG parameters at runtime and saves them for the next start."""
+    _apply_rag_config(request.get_json(force=True))
+    web_auth.store().set_setting("rag_config", _rag_config())
+    return jsonify({"ok": True})
+
+
+def _load_rag_config():
+    """Run once when the server starts: restores the parameters an admin saved."""
+    try:
+        saved = app.config["USER_STORE"].get_setting("rag_config")
+        if saved:
+            _apply_rag_config(saved)
+            log.info("Search settings restored: %s", ", ".join(f"{name}={value}" for name, value in _rag_config().items()))
+    except Exception:
+        log.exception("Could not restore the search settings, using the defaults")
+
+
+def _apply_rag_config(data):
     import rag_engine
-    data = request.get_json(force=True)
 
     if "use_reranker" in data:
         val = bool(data["use_reranker"])
@@ -682,8 +739,6 @@ def set_rag_config():
     if "score_threshold" in data:
         v = float(data["score_threshold"])
         rag_engine.SCORE_THRESHOLD = v
-
-    return jsonify({"ok": True})
 
 
 # ── Background clean-up ───────────────────────────────────────────────────────
@@ -737,6 +792,7 @@ if __name__ == "__main__":
     log.info("CHaRM-AI started: open %s (the AI models are loaded with the first question)",
              "https://" + os.environ["DOMAIN"] if os.getenv("DOMAIN") else "http://localhost:5000")
 
+    _load_rag_config()
     start_background_work()
     users = app.config["USER_STORE"]
     if users.count_admins() == 0:

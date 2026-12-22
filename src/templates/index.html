@@ -249,7 +249,7 @@
               <li data-admin-only><span data-i18n="note_1">Cevaplar yalnızca veritabanındaki belgelerden verilir. Belgeleri görmek için</span> <a href="#" id="note-db-link" data-i18n="note_1_link">buraya tıklayın</a>.</li>
               <li data-i18n="note_sources">Cevaptaki kaynaklara tıklayarak belgeyi açabilirsiniz.</li>
               {% if user.role == 'admin' %}
-              <li data-i18n="note_chats_admin">Sohbetleriniz hesabınızda saklanır: aynı hesapla girdiğiniz her cihazda görünür, başka hesaplar göremez.</li>
+              <li data-i18n="note_chats_admin">Sohbetleriniz hesabınızda saklanır: aynı hesapla girdiğiniz her cihazda görünür, başka hesaplar göremez. Beğendiğiniz ya da beğenmediğiniz cevapları diğer yöneticiler de görebilir.</li>
               {% else %}
               <li data-i18n="note_chats">Sohbet geçmişiniz yalnızca bu tarayıcıda saklanır, başka cihazlarda görünmez.</li>
               {% endif %}
@@ -538,6 +538,16 @@
             </button>
           </div>
 
+          <div class="settings-row" data-admin-only>
+            <div class="settings-label">
+              <span data-i18n="feedback">Cevap Değerlendirmeleri</span>
+              <small data-i18n="feedback_desc">Tüm hesapların beğendiği ve beğenmediği cevapları Excel için indir</small>
+            </div>
+            <a class="settings-action-btn" href="/api/feedback" download style="text-decoration: none">
+              <i data-lucide="download"></i> <span data-i18n="download">İndir</span>
+            </a>
+          </div>
+
           <div class="settings-row">
             <div class="settings-label">
               <span data-i18n="archive_all">Tüm Sohbetleri Arşivle</span>
@@ -625,10 +635,10 @@
         </select>
       </div>
 
-      <!-- Initial Top K -->
-      <div class="config-item config-item-col">
+      <!-- Initial Top K: only the reranker uses it, so app.js shows it only while the reranker is on -->
+      <div class="config-item config-item-col" id="cfg-initial-k-row" style="display: none">
         <div class="config-label-wrap">
-          <span class="config-label">Initial Top K <span class="config-hint" data-i18n="initial_top_k_hint">(Sadece Rerank modunda işlevli)</span></span>
+          <span class="config-label">Initial Top K</span>
           <span class="config-value" id="cfg-initial-k-val">40</span>
         </div>
         <input type="range" id="cfg-initial-k" min="10" max="150" step="5" value="40" class="config-slider">

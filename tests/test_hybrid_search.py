@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
@@ -100,9 +101,16 @@ class FakeGroq:
         self.answer_pieces = list(answer_pieces)
         self.calls = []
         self.streams = []
+        self.small_talk_reply = "SEARCH"
+        self.small_talk_checks = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def _create(self, **kwargs):
+        if kwargs["messages"][0]["content"] == rag_engine.SMALL_TALK_PROMPT:  # not counted in calls
+            self.small_talk_checks.append(kwargs["messages"][1]["content"])
+            if isinstance(self.small_talk_reply, Exception):
+                raise self.small_talk_reply
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.small_talk_reply))])
         self.calls.append(kwargs)
         if kwargs["messages"][0]["content"] == rag_engine.REWRITE_PROMPT:
             if isinstance(self.rewrite_reply, Exception):
@@ -156,6 +164,25 @@ class RagEngineTestCase(unittest.TestCase):
         """Chunk IDs in the order they appear in the LLM context."""
         return [line.split(":")[1].strip().split(".pdf")[0]
                 for line in result["context"].splitlines() if line.startswith("[Source")]
+
+
+class SmallTalkTests(RagEngineTestCase):
+    def test_small_talk_is_answered_without_searching(self):
+        self.groq.small_talk_reply = "REPLY: Selam! Belgeler için buradayım."
+        result = rag_engine.ask("selam nasılsın?", history=HISTORY)
+        self.assertEqual((result["answer"], result["structured_sources"]), ("Selam! Belgeler için buradayım.", []))
+        self.assertEqual((self.store.embedded_queries, self.groq.calls), ([], []))
+
+    def test_everything_else_searches_the_documents(self):
+        for reply in ("SEARCH", "REPLY:", "Göreme is a town in Turkey.", RuntimeError("limit")):
+            with self.subTest(reply=reply), mock.patch.object(rag_engine, "log"):
+                self.groq.small_talk_reply = reply
+                self.assertEqual(rag_engine.ask("Goreme threats")["answer"], "answer")
+
+    def test_long_messages_and_years_are_not_checked(self):
+        rag_engine.ask("Goreme 2015")
+        rag_engine.ask("threats " * 20)
+        self.assertEqual(self.groq.small_talk_checks, [])
 
 
 class HybridSearchTests(RagEngineTestCase):
@@ -256,7 +283,7 @@ class WorkspaceSearchTests(RagEngineTestCase):
     def test_no_relevant_passage_in_the_users_documents(self):
         rag_engine.SCORE_THRESHOLD = 0.99
         result = rag_engine.ask_stream("climate change impacts", workspace=self.workspace)
-        self.assertEqual(list(result["answer_stream"]), [rag_engine.NO_WORKSPACE_CONTEXT_ANSWER])
+        self.assertEqual(list(result["answer_stream"]), [rag_engine.NO_WORKSPACE_CONTEXT_ANSWER[1]])
         self.assertEqual(self.groq.calls, [])
 
     def test_sources_link_to_the_uploaded_file(self):
@@ -381,10 +408,20 @@ class StreamingTests(RagEngineTestCase):
         self.assertNotIn("answer_stream", result)
         self.assertEqual(set(result), {"answer", "sources", "structured_sources", "context", "rewritten_query", "answered_by"})
 
+    def test_language_of_the_question(self):
+        for question in ("Göreme için hangi tehditler var?", "Riskler nelerdir", "İstanbul depremi", "Pamukkale hakkında bilgi ver",
+                         "KAÇ ALAN VAR?", "selam", "sen kimsin", "Hangi raporlar the State of Conservation içeriyor, neden?"):
+            self.assertTrue(rag_engine._is_turkish(question), question)
+        for question in ("What are the main threats to Göreme?", "Is Çatalhöyük at risk?", "Goreme 2015", "flood risk", "",
+                         "Tell me about Pamukkale", "threats in Göreme"):
+            self.assertFalse(rag_engine._is_turkish(question), question)
+
     def test_no_relevant_documents_skips_the_llm(self):
         rag_engine.SCORE_THRESHOLD = 0.99  # nothing passes
         result = rag_engine.ask_stream("Goreme 2015")
-        self.assertEqual(list(result["answer_stream"]), [rag_engine.NO_CONTEXT_ANSWER])
+        self.assertEqual(list(result["answer_stream"]), [rag_engine.NO_CONTEXT_ANSWER[1]])
+        result = rag_engine.ask_stream("Göreme için riskler nelerdir?")
+        self.assertEqual(list(result["answer_stream"]), [rag_engine.NO_CONTEXT_ANSWER[0]])
         self.assertEqual((result["sources"], result["structured_sources"], result["context"]), ([], [], ""))
         self.assertEqual(self.groq.calls, [])
 
