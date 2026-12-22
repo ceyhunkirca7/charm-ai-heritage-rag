@@ -526,6 +526,16 @@ class Workspace:
         index = KeywordIndex(self.manager.keyword_index_path(self.owner))
         return index if index.exists() else None
 
+    def document_names(self):
+        return [doc.name for doc in self.manager.store.list(self.owner) if doc.status == "ready"]
+
+    def space(self):
+        """The account's storage limits in words, for questions about them."""
+        quota = self.manager.quota_for(self.owner, self.manager.account_role(self.owner))
+        used = self.manager.store.usage(self.owner).bytes
+        return (f"Storage: {used / MB:.1f} MB used of {quota.max_bytes / MB:.0f} MB; "
+                f"one file may be up to {quota.max_file_bytes / MB:.0f} MB")
+
     @staticmethod
     def source_url(source, page, metadata):
         return f"/api/my-documents/{metadata.get('doc_id', '')}/file#page={page}"

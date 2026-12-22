@@ -1,9 +1,12 @@
 """
 rag_engine.py — RAG Query Engine (Advanced RAG with Reranker)
 """
+import json
 import logging
 import os
 import sys
+import unicodedata
+from collections import Counter
 from dotenv import load_dotenv
 
 if __name__ == "__main__":
@@ -26,6 +29,7 @@ log = logging.getLogger("charm")
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB_PATH         = os.path.join(BASE_DIR, "chroma_db")
 COLLECTION_NAME = "architecture_docs"
+PROCESSED_FILES = os.path.join(BASE_DIR, "processed_files.log")  # names of the documents in the main database
 USE_RERANKER    = False  # True enables the reranker; False falls back to plain cosine similarity (Naive RAG). Can be toggled at runtime from the UI's RAG settings.
 
 INITIAL_TOP_K   = 40  # Number of candidate chunks fetched from ChromaDB first (used only when the reranker is on)
@@ -45,7 +49,9 @@ HYBRID_ONLY_WITH_NAMES_OR_YEARS = True
 # Conversation memory: a follow-up that cannot be understood on its own ("what about 2014?") is
 # rewritten into a standalone question before searching. Standalone questions are never changed.
 USE_CONVERSATION_MEMORY = True
-SMALL_TALK_MAX_CHARS    = 80    # only messages this short are checked for small talk (one extra, short LLM call)
+ROUTER_MAX_CHARS        = 80    # messages this short are routed first (one extra, short LLM call, see _route)
+ROUTER_MAX_CATALOG_CHARS = 250  # longer ones only up to this length and only if they mention documents (CATALOG_WORDS)
+CATALOG_LIST_LIMIT      = 40    # file names given to the model when the user asks for a list
 MEMORY_TURNS            = 3     # previous question/answer pairs the rewriter sees
 MEMORY_QUESTION_CHARS   = 500   # previous questions/answers are shortened to keep the extra call small
 MEMORY_ANSWER_CHARS     = 600
@@ -71,7 +77,7 @@ Follow these steps:
 2. Identify the parts most relevant to the question.
 3. Synthesize a clear, well-structured answer using only the information found in the context.
 4. Do not add information from outside the provided context. If the context contains no relevant information at all, briefly state that the documents do not cover this topic.
-5. If the retrieved context does not directly answer the user's question and only contains lexically or semantically related content explicitly state that the documents do not contain sufficient information to answer the question.
+5. If the retrieved context does not directly answer the user's question and only contains lexically or semantically related content explicitly state that the documents do not contain sufficient information to answer the question. The context is only a small selection: never use it to say how many documents the collection has.
 6. Cite sources inline using the EXACT Source ID and Page numbers provided in the context headers (e.g. [Source 1, Page 55], [Source 3, Page 11]). DO NOT create your own numbering system.
 7. Do NOT include a 'Sources:' section at the end of your response. The interface displays sources automatically.
 8. If the question asks for a specific number (e.g., "three most common"), limit your output to exactly that number of items.
@@ -80,22 +86,62 @@ Follow these steps:
 """
 
 
-SMALL_TALK_PROMPT = """You are CHaRM-AI, an assistant that answers questions from a collection of documents (cultural heritage, disaster risk, or documents the user uploaded). You run on gpt-oss, an open-weight model of OpenAI. Decide whether the user's message is only small talk or a question about you.
+# The document types of the main collection, from the first part of the file names (soc_petra_2015.doc)
+DOCUMENT_TYPES = {  # code: (Turkish name, English name)
+    "soc":   ("koruma durumu raporu", "state of conservation reports"),
+    "pr":    ("periyodik rapor", "periodic reports"),
+    "abe":   ("danışma organı değerlendirmesi (ICOMOS, IUCN)", "advisory body evaluations (ICOMOS, IUCN)"),
+    "nf":    ("adaylık dosyası", "nomination files"),
+    "mr":    ("misyon raporu", "mission reports"),
+    "mp":    ("yönetim planı", "management plans"),
+    "other": ("diğer belge (tüzük, sözleşme, kılavuz, küresel risk raporu)", "other documents (charters, conventions, guidelines, global risk reports)"),
+}
 
-Reply in exactly one of these two forms and nothing else:
+CHAT_CHECK_PROMPT = """You sort the messages sent to CHaRM-AI, an assistant that answers questions from a collection of documents. Never answer the message. Reply with one word:
+CHAT - only a greeting, thanks, a goodbye, "how are you", or a question about the assistant itself: who it is, what it can do or help with ("ne gibi özelliklerin var?", "what can you help me with?"), which model it is, who made it, how it works
+SEARCH - everything else: every topic, term, place, person or organisation ("What is a museum?", "UNICEF nedir?", "Göreme"), every task ("kek tarifi ver"), every follow-up ("neden?", "devam et"), and whenever you are not sure
+"""
+
+CATALOG_CHECK_PROMPT = """You sort the questions sent to an assistant that has a collection of documents. Never answer the question. Reply in exactly one of these two forms:
 SEARCH
-REPLY: <your reply>
+CATALOG: <JSON>
 
-Rules:
-1. The default is SEARCH. Use it for every message that asks for information, names a topic, place or document, asks for a task, or continues an earlier topic ("devam et", "peki tehditler?", "why?", "bana yemek tarifi ver"), and whenever you are not sure.
-2. Use REPLY only for greetings, thanks, goodbyes, "how are you", and questions about you (who you are, what you can do, which model you are).
-3. The reply is one or two friendly sentences in the SAME language as the message (English message, English reply). Say in it that you answer questions about the documents; do not promise other abilities. Never claim to be a model other than gpt-oss.
+CATALOG - the question is about the collection itself: how many documents, reports, plans or files there are (with or without a type, site, year or topic), what they are about in general, which types, years or sites they cover, which documents exist about a site, which files the user may upload, how much space is left.
+SEARCH - the question asks for something written INSIDE the documents (threats, risks, visitors, recommendations, sites in danger, what a report says), for the meaning of a term ("what is a mission report?"), or for anything else.
+
+The JSON holds only the filters the question asks for, {} if none:
+- "type": soc = state of conservation report (koruma durumu raporu), pr = periodic report, abe = ICOMOS/IUCN evaluation, nf = nomination file, mr = mission report, mp = management plan, other = charters, guidelines and the rest
+- "english_name": the site or document title, always translated to its English World Heritage List name (Kapadokya -> cappadocia, Truva -> troy, Venedik -> venice), only its distinctive word
+- "from", "to": years, both included ("after 2015" / "2015 sonrası" -> from 2016; "since 2015" / "2015'ten beri" -> from 2015; "in 2015" -> from 2015 to 2015)
+- "other": a country, region, topic or author the documents should be filtered by; never put these in english_name
+- "list": true if the user wants to see which documents, not only how many
 
 Examples:
-"selam nasılsın?" -> REPLY: Selam, iyiyim, teşekkür ederim! Ben belgelerle ilgili sorularınızı yanıtlayan bir asistanım, nasıl yardımcı olabilirim?
-"which model are you?" -> REPLY: I run on gpt-oss, an open-weight model of OpenAI. I answer questions about the documents in this system.
-"thank you" -> REPLY: You're welcome! I'm here if you have more questions about the documents.
-"Göreme" -> SEARCH
+"veritabanında kaç belge var ve ne ile ilgili?" -> CATALOG: {}
+"how many mission reports since 2015?" -> CATALOG: {"type": "mr", "from": 2015}
+"Efes ile ilgili hangi belgeler var?" -> CATALOG: {"english_name": "ephesus", "list": true}
+"Türkiye'den kaç rapor var?" -> CATALOG: {"other": "Turkey"}
+"kaç belge depremden bahsediyor?" -> CATALOG: {"other": "earthquake"}
+"Efes raporlarında kaç tehdit sayılıyor?" -> SEARCH
+"how many sites are in danger?" -> SEARCH
+"peki 2018'den önce?" (asked after "kaç misyon raporu var?") -> CATALOG: {"type": "mr", "to": 2017}
+"Efes hakkında hangi belgeler var?" (asked after "Roma ile ilgili kaç rapor var?") -> CATALOG: {"english_name": "ephesus", "list": true}
+"""
+
+CHAT_PROMPT = """You are CHaRM-AI, an assistant that answers questions from a collection of documents. The user has sent a greeting or a question about you. Reply in one or two friendly sentences in the language of the message, answer exactly what was asked and say that you answer questions about the documents. Never state facts about any other subject and never describe or list documents.
+
+What you may say about yourself (only what was asked for, and no other abilities):
+- CHaRM-AI (Cultural Heritage and Risk Management) is a graduation project of the Department of Computer Engineering at Yildiz Technical University.
+- It finds the most relevant passages in the documents and writes the answer from them, citing document and page. It cannot search the web.
+- It runs on gpt-oss, an open-weight model of OpenAI. Say this when asked which model you are, and never claim to be another one.
+"""
+
+CATALOG_PROMPT = """You are CHaRM-AI. Answer the user's question about the document collection using ONLY the catalogue facts given with it. They were counted by the database and are exact.
+- Copy numbers exactly as given. Never estimate, add up or calculate a number that is not given.
+- Answer what was asked, in a few sentences or a short list, in the language of the question. Do not repeat facts that were not asked for.
+- If the facts contain file names, show every one of them as a list, under the type given for it.
+- If the facts say that something cannot be filtered or counted, say so openly and give the closest fact there is.
+- Write document types by their name, never by a code. Do not cite sources.
 """
 
 
@@ -278,18 +324,125 @@ def _clean_history(history) -> list:
     return turns
 
 
-def _small_talk_reply(query: str, llm):
-    """The reply to a greeting or a question about the assistant itself, which needs no documents;
-    None for everything else and when anything goes wrong, so the documents are searched as usual."""
-    if len(query) > SMALL_TALK_MAX_CHARS or re.search(r"\d", query):
-        return None
+def _plain(text: str) -> str:
+    """Lowercase letters and digits without accents, words separated by single spaces."""
+    text = unicodedata.normalize("NFKD", text.lower().replace("ı", "i"))
+    return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in text if not unicodedata.combining(c))))
+
+
+def _main_documents() -> list:
+    """(name, type, year or None, site) of every document in the main database, read from the file names."""
+    if not os.path.exists(PROCESSED_FILES):
+        return []
+    with open(PROCESSED_FILES, encoding="utf-8") as f:
+        names = sorted({line.strip() for line in f if line.strip()})
+    documents = []
+    for name in names:
+        match = re.fullmatch(r"(?:(soc(?:_sp)?|pr|abe|nf|mr|mp)_)?(.*?)(?:_((?:19|20)\d\d)(?:_\d+)?)?\.\w+", name.lower())
+        kind, site, year = match.groups() if match else (None, name, None)
+        documents.append((name, (kind or "other").split("_")[0], int(year) if year else None,
+                          re.sub(r"_(icomos|iucn)$", "", site) if kind else None))
+    return documents
+
+
+def _catalog_facts(wanted: dict, workspace=None, turkish=False) -> str:
+    """What the catalogue says about the documents the router asked for, as text for the model."""
+    type_name = {code: names[0 if turkish else 1] for code, names in DOCUMENT_TYPES.items()}
+
+    def types(documents):
+        return "; ".join(f"{n} {type_name[kind]}" for kind, n in Counter(d[1] for d in documents).most_common())
+
+    if workspace is None:
+        documents = _main_documents()
+        years = [d[2] for d in documents if d[2]]
+        facts = [f"Documents in the database: {len(documents)}", f"By type: {types(documents)}"]
+        if years:
+            facts += [f"Years: {min(years)} to {max(years)}",
+                      f"Different World Heritage sites covered: about {len({d[3] for d in documents if d[3]})}",
+                      "Sites with the most documents: " + ", ".join(f"{site.replace('_', ' ')} ({n})" for site, n in
+                                                                   Counter(d[3] for d in documents if d[3]).most_common(5))]
+        facts += ["Subject: UNESCO World Heritage sites, conservation of cultural and natural heritage, disaster and climate risk",
+                  "The user is an administrator and can add PDF and DOCX files in the Database menu"]
+    else:
+        documents = [(name, None, None, None) for name in workspace.document_names()]
+        facts = [f"Documents the user has uploaded (only these are searched): {len(documents)}",
+                 "File names: " + ", ".join(d[0] for d in documents[:CATALOG_LIST_LIMIT]),
+                 "The user can upload PDF and DOCX files under My Documents, from the computer or from a link",
+                 workspace.space()]
+
+    kind, name = str(wanted.get("type")), _plain(str(wanted.get("english_name") or ""))
+    first, last = (wanted.get(key) if isinstance(wanted.get(key), int) else None for key in ("from", "to"))
+    if wanted.get("other"):
+        facts.append(f"The catalogue cannot filter by '{wanted['other']}': it knows only the type, the site name and the year of a document. "
+                     "The user can ask for a site by its name instead")
+    if workspace is None and kind in DOCUMENT_TYPES or name or workspace is None and (first or last):
+        found, conditions = documents, []
+        if workspace is None and kind in DOCUMENT_TYPES:
+            found = [d for d in found if d[1] == kind]
+            conditions.append(f"type is {type_name[kind]}")
+        if name:
+            found = [d for d in found if all(f" {word}" in f" {_plain(d[0])}" for word in name.split())]
+            conditions.append(f"file name contains '{name}'")
+        if workspace is None and (first or last):
+            found = [d for d in found if d[2] and (first or 0) <= d[2] <= (last or 9999)]
+            conditions.append(f"year is from {first or 'the beginning'} to {last or 'today'}, both included")
+        facts.append(f"DOCUMENTS THE QUESTION IS ABOUT ({' and '.join(conditions)}): {len(found)}")
+        if name and not found:
+            facts.append(f"File names are in English, so '{name}' may be listed under another name: say that none was "
+                         "found under this name and suggest asking with the English name")
+        if found and workspace is None:
+            facts.append(f"These by type: {types(found)}")
+            facts.append("These by year: " + ", ".join(f"{year}: {n}" for year, n in
+                                                       sorted(Counter(d[2] for d in found if d[2]).items())))
+        if found and wanted.get("list"):
+            shown = found[:CATALOG_LIST_LIMIT]
+            facts.append(f"File names to list ({len(shown)} of {len(found)}):")
+            facts += [f"{type_name.get(code, 'documents')}: " + ", ".join(d[0] for d in shown if d[1] == code)
+                      for code in dict.fromkeys(d[1] for d in shown)]
+    return "\n".join(f"- {fact}" for fact in facts)
+
+
+def _route(query: str, history, llm):
+    """
+    Decides whether a message needs the documents at all: ("chat", None) for small talk and questions
+    about the assistant, ("catalog", filters) for questions about the collection itself ("how many
+    documents are there?"), which passages cannot answer, and ("search", None) for everything else and
+    whenever anything goes wrong.
+    """
+    def check(prompt, message):
+        return llm.complete([{"role": "system", "content": prompt}, {"role": "user", "content": message}],
+                            model=REWRITE_MODEL, temperature=0.0, purpose="routing")
+
+    def catalog_filters(message):
+        """The filters if the question is about the collection, otherwise None."""
+        kind, _, content = check(CATALOG_CHECK_PROMPT, message).partition(":")
+        if kind.strip().upper() != "CATALOG":
+            return None
+        try:
+            wanted = json.loads(content)
+        except ValueError:
+            wanted = None
+        return wanted if isinstance(wanted, dict) else {}
+
+    turns = _clean_history(history) if USE_CONVERSATION_MEMORY else []
+    previous = turns[-1]["question"] if turns else ""
+    short = len(query) <= ROUTER_MAX_CHARS
+    message, continues = f'"{query}"', short and CATALOG_WORDS.search(previous)
+    if continues:  # "peki 2020'den sonra?", "listele"
+        message = f'"{query}" (asked after "{previous}")'
     try:
-        reply = llm.complete([{"role": "system", "content": SMALL_TALK_PROMPT}, {"role": "user", "content": query}],
-                             model=REWRITE_MODEL, temperature=0.0, purpose="small talk check")
+        wanted = None
+        if CATALOG_WORDS.search(query):
+            if len(query) <= ROUTER_MAX_CATALOG_CHARS:
+                wanted = catalog_filters(message)
+        elif short and not re.search(r"\d", query) and check(CHAT_CHECK_PROMPT, query).upper().startswith("CHAT"):
+            return "chat", None
+        elif continues:
+            wanted = catalog_filters(message)
     except Exception as e:
-        log.warning("Small talk check failed, searching the documents: %s", e)
-        return None
-    return reply[len("REPLY:"):].strip() or None if reply.upper().startswith("REPLY:") else None
+        log.warning("Routing failed, searching the documents: %s", e)
+        return "search", None
+    return ("search", None) if wanted is None else ("catalog", wanted)
 
 
 def _rewrite_follow_up(query: str, history, llm) -> str:
@@ -409,7 +562,13 @@ NO_CONTEXT_ANSWER = ("Veritabanında sorunuzla ilgili bir belge bulunamadı.",
                      "No relevant documents were found in the database for your query.")
 NO_WORKSPACE_CONTEXT_ANSWER = ("Belgelerinizde bu soruyla ilgili bir bölüm bulunamadı.",
                                "No relevant passages were found in your documents for this question.")
-TURKISH_WORDS = set("""ve ile için hakkında bir bu şu ne nedir neler nelerdir nasıl nasil neden niçin niye hangi hangileri kim
+# Only messages with one of these words can be about the collection itself: "how many reports" is,
+# "how many sites" is not (Turkish and English)
+CATALOG_WORDS = re.compile(r"\b(belge|dok[uü]man|dosya|rapor|plan|aday|veri ?taban|koleksiyon|ar[sş]iv|y[uü]kle|kota|yerim|"
+                           r"document|file|report|nomination|evaluation|database|collection|archive|upload|quota|storage|space)",
+                           re.IGNORECASE)
+
+TURKISH_WORDS = set("""peki sonra önce teşekkürler ve ile için hakkında bir bu şu ne nedir neler nelerdir nasıl nasil neden niçin niye hangi hangileri kim
     kaç nerede nerededir var mı mi mu mü mıdır midir göre olan olarak bana bilgi ver anlat açıkla listele özetle
     selam merhaba sen ben siz naber iyi evet hayır tamam""".split())
 ENGLISH_WORDS = set("""the of and or to in for with about what which who when where why how is are was were do does did can
@@ -442,7 +601,8 @@ def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str 
                workspace=None) -> dict:
     """
     Full RAG pipeline with a streamed answer:
-    Small talk ("hello", "which model are you?") is answered at once, without the steps below.
+    Small talk and questions about the collection itself ("how many documents are there?") are
+    answered at once, without the steps below (see _route).
     0. Follow-up rewriting (only for questions that cannot be understood without the history)
     1. Candidate retrieval: semantic search (+ keyword search fused with RRF when USE_HYBRID is on)
     2. Reranking (high precision, when USE_RERANKER is on)
@@ -456,7 +616,7 @@ def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str 
 
     history: previous turns of the chat, oldest first: [{"question": ..., "answer": ...}, ...]
     workspace: search a user's or guest's own documents instead of the main database
-               (a workspaces.Workspace: vector_store(), keyword_index(), source_url())
+               (a workspaces.Workspace: vector_store(), keyword_index(), source_url(), document_names(), space())
     """
     # Read the module-level values on every call (so changes from the UI apply immediately)
     if top_k is None:
@@ -472,10 +632,20 @@ def ask_stream(query: str, top_k: int = None, initial_k: int = None, model: str 
     # LLM providers (Cloudflare / Groq fallback chain); fails early if none is configured in .env
     llm = _get_llm()
 
-    small_talk = _small_talk_reply(query, llm)
-    if small_talk:
-        return {"answer_stream": iter([small_talk]), "sources": [], "structured_sources": [], "context": "",
-                "rewritten_query": None, "answered_by": ["small talk"]}
+    route, wanted = _route(query, history, llm)
+    if route != "search":
+        turkish = _is_turkish(query)
+        prompt, message = CHAT_PROMPT, query
+        if route == "catalog":
+            prompt = CATALOG_PROMPT
+            message = f"Catalogue facts:\n{_catalog_facts(wanted, workspace, turkish)}\n\nQuestion: {query}"
+        if turkish:
+            message += "\n\n(Answer in Turkish.)"
+        answered_by = [route]
+        answer_stream = llm.stream([{"role": "system", "content": prompt}, {"role": "user", "content": message}],
+                                   model=model, temperature=TEMPERATURE, on_start=answered_by.append)
+        return {"answer_stream": answer_stream, "sources": [], "structured_sources": [], "context": "",
+                "rewritten_query": None, "answered_by": answered_by}
 
     # 0. Conversation memory: a follow-up such as "what about 2014?" becomes a standalone question.
     # Only then is the original wording searched too, at a lower weight, as a safety net in case

@@ -25,7 +25,8 @@ Everything except answer generation runs on our own server: the documents, both 
 
 ## 🔎 How a question is answered
 ```text
-question ──► small talk? answer it at once, without searching           (short messages only)
+question ──► small talk? answer it at once                              (short messages only)
+        ──► about the collection ("how many reports since 2015?")? count in the catalogue instead of searching
         ──► follow-up? rewrite it into a standalone question          (gpt-oss-20b, only when needed)
         ──► semantic search: bge-m3 embedding ──► ChromaDB
         ──► keyword search: BM25 in SQLite FTS5                         (only if the question has a name or a year)

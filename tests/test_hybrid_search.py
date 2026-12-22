@@ -10,6 +10,7 @@ Run from the project root:
 import os
 import re
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from types import SimpleNamespace
@@ -101,16 +102,17 @@ class FakeGroq:
         self.answer_pieces = list(answer_pieces)
         self.calls = []
         self.streams = []
-        self.small_talk_reply = "SEARCH"
-        self.small_talk_checks = []
+        self.route_reply = "SEARCH"
+        self.route_checks = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def _create(self, **kwargs):
-        if kwargs["messages"][0]["content"] == rag_engine.SMALL_TALK_PROMPT:  # not counted in calls
-            self.small_talk_checks.append(kwargs["messages"][1]["content"])
-            if isinstance(self.small_talk_reply, Exception):
-                raise self.small_talk_reply
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.small_talk_reply))])
+        prompt, message = (m["content"] for m in kwargs["messages"])
+        if prompt in (rag_engine.CHAT_CHECK_PROMPT, rag_engine.CATALOG_CHECK_PROMPT):  # not counted in calls
+            self.route_checks.append((prompt, message))
+            if isinstance(self.route_reply, Exception):
+                raise self.route_reply
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.route_reply))])
         self.calls.append(kwargs)
         if kwargs["messages"][0]["content"] == rag_engine.REWRITE_PROMPT:
             if isinstance(self.rewrite_reply, Exception):
@@ -130,7 +132,7 @@ class FakeGroq:
 
 
 SAVED_SETTINGS = ["USE_HYBRID", "HYBRID_ONLY_WITH_NAMES_OR_YEARS", "USE_RERANKER", "USE_CONVERSATION_MEMORY", "TOP_K", "INITIAL_TOP_K", "SCORE_THRESHOLD",
-                  "KEYWORD_INDEX_PATH", "_store_instance", "_keyword_index", "_llm",
+                  "KEYWORD_INDEX_PATH", "PROCESSED_FILES", "_store_instance", "_keyword_index", "_llm",
                   "_reranker_instance", "_keyword_index_warned"]
 
 
@@ -166,23 +168,74 @@ class RagEngineTestCase(unittest.TestCase):
                 for line in result["context"].splitlines() if line.startswith("[Source")]
 
 
-class SmallTalkTests(RagEngineTestCase):
+class RoutingTests(RagEngineTestCase):
+    """Small talk and questions about the collection itself are answered without searching."""
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        rag_engine.PROCESSED_FILES = os.path.join(folder.name, "processed_files.log")
+        with open(rag_engine.PROCESSED_FILES, "w", encoding="utf-8") as f:
+            f.write("soc_goreme_national_park_1994.doc\nsoc_sp_goreme_national_park_2024.pdf\nmr_historic_centre_of_rome_2015_1.pdf\n"
+                    "abe_goreme_national_park_icomos_1985.pdf\nvenice_charter_1964.pdf\nnotes.docx\nnotes.docx\n")
+
+    def route(self, query, reply, history=None, workspace=None):
+        self.groq.route_reply, self.groq.route_checks = reply, []
+        return rag_engine.ask(query, history=history, workspace=workspace)
+
     def test_small_talk_is_answered_without_searching(self):
-        self.groq.small_talk_reply = "REPLY: Selam! Belgeler için buradayım."
-        result = rag_engine.ask("selam nasılsın?", history=HISTORY)
-        self.assertEqual((result["answer"], result["structured_sources"]), ("Selam! Belgeler için buradayım.", []))
-        self.assertEqual((self.store.embedded_queries, self.groq.calls), ([], []))
+        result = self.route("selam nasılsın?", "CHAT", history=HISTORY)
+        self.assertEqual((result["answer"], result["structured_sources"]), ("answer", []))
+        self.assertEqual(self.store.embedded_queries, [])
+        self.assertEqual(self.groq.calls[0]["messages"][0]["content"], rag_engine.CHAT_PROMPT)
 
     def test_everything_else_searches_the_documents(self):
-        for reply in ("SEARCH", "REPLY:", "Göreme is a town in Turkey.", RuntimeError("limit")):
-            with self.subTest(reply=reply), mock.patch.object(rag_engine, "log"):
-                self.groq.small_talk_reply = reply
-                self.assertEqual(rag_engine.ask("Goreme threats")["answer"], "answer")
+        for query in ("Goreme threats", "threats in the reports"):
+            for reply in ("SEARCH", "", "Göreme is a town in Turkey.", RuntimeError("limit")):
+                with self.subTest(query=query, reply=reply), mock.patch.object(rag_engine, "log"):
+                    self.store.embedded_queries.clear()
+                    self.route(query, reply)
+                    self.assertEqual(self.store.embedded_queries, [query])
 
-    def test_long_messages_and_years_are_not_checked(self):
-        rag_engine.ask("Goreme 2015")
-        rag_engine.ask("threats " * 20)
-        self.assertEqual(self.groq.small_talk_checks, [])
+    def test_which_messages_are_checked(self):
+        chat, catalog = rag_engine.CHAT_CHECK_PROMPT, rag_engine.CATALOG_CHECK_PROMPT
+        count = [{"question": "Kaç misyon raporu var?", "answer": "640"}]
+        for query, history, prompts in (("Goreme 2015", None, []), ("threats " * 20, None, []), ("Goreme", None, [chat]),
+                                        ("kaç rapor var?", None, [catalog]), ("reports since 2015", None, [catalog]),
+                                        ("report " * 60, None, []), ("peki 2020?", count, [catalog]),
+                                        ("listele", count, [chat, catalog]), ("how many sites?", None, [chat]), ("teşekkürler", count, [chat, catalog])):
+            with self.subTest(query=query):
+                self.route(query, "SEARCH", history=history)
+                self.assertEqual([prompt for prompt, _ in self.groq.route_checks], prompts)
+
+    def test_the_catalogue_is_counted_by_code(self):
+        result = self.route("Göreme ile ilgili hangi belgeler var?", 'CATALOG: {"english_name": "Göreme", "from": 1990, "list": true}')
+        facts = self.groq.answer_prompt()
+        for fact in ("Documents in the database: 6", "2 koruma durumu raporu", "Years: 1964 to 2024", "about 2",
+                     "'goreme' and year is from 1990 to today, both included): 2", "1994: 1, 2024: 1",
+                     "koruma durumu raporu: soc_goreme_national_park_1994.doc, soc_sp_goreme_national_park_2024.pdf",
+                     "(Answer in Turkish.)"):
+            self.assertIn(fact, facts)
+        self.assertEqual((result["answer"], result["sources"], self.store.embedded_queries), ("answer", [], []))
+
+    def test_unusual_filters(self):
+        for reply, fact in (('CATALOG: {"type": "mr", "from": 2015, "to": 2015}', "both included): 1"),
+                            ('CATALOG: {"english_name": "atlantis"}', "may be listed under another name"),
+                            ('CATALOG: {"other": "Turkey"}', "cannot filter by 'Turkey'"),
+                            ('CATALOG: {"type": ["x"], "from": "2015"}', "in the database: 6"),
+                            ("CATALOG: not json", "in the database: 6")):
+            with self.subTest(reply=reply):
+                self.route("how many reports?", reply)
+                self.assertIn(fact, self.groq.answer_prompt())
+
+    def test_users_only_hear_about_their_own_documents(self):
+        workspace = FakeWorkspace(self.store, None)
+        self.route("kaç belgem var?", 'CATALOG: {"type": "soc"}', workspace=workspace)
+        facts = self.groq.answer_prompt()
+        self.assertIn("(only these are searched): 2", facts)
+        self.assertIn("tez.pdf, notlar.docx", facts)
+        self.assertIn("1 MB used", facts)
+        self.assertNotIn("goreme", facts)
 
 
 class HybridSearchTests(RagEngineTestCase):
@@ -257,6 +310,12 @@ class FakeWorkspace:
 
     def keyword_index(self):
         return self.index
+
+    def document_names(self):
+        return ["tez.pdf", "notlar.docx"]
+
+    def space(self):
+        return "Storage: 1 MB used of 100 MB"
 
 
 class WorkspaceSearchTests(RagEngineTestCase):
