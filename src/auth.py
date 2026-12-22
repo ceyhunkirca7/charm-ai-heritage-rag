@@ -23,6 +23,7 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Optional
 
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -39,6 +40,7 @@ SESSION_LIFETIME = {                 # seconds a sign-in lasts before the passwo
 }
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
+BACKUP_DAYS = 14                    # how long the daily copies of the database are kept
 CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 GUEST_PREFIX = "guest-"             # reserved for generated guest names
 MIN_PASSWORD_LENGTH = 8
@@ -199,6 +201,28 @@ class UserStore:
                 yield conn
         finally:
             conn.close()
+
+    def back_up(self):
+        """Copies the database to backups/users-<date>.db next to it, once a day, and deletes copies older
+        than BACKUP_DAYS. Returns the new copy's path, or None if today's copy already exists."""
+        folder = os.path.join(os.path.dirname(os.path.abspath(self.path)), "backups")
+        today = date.fromtimestamp(self.clock())
+        path = os.path.join(folder, f"users-{today}.db")
+        if os.path.exists(path):
+            return None
+        os.makedirs(folder, exist_ok=True)
+        with self._db() as conn:
+            copy = sqlite3.connect(path + ".tmp")
+            try:
+                conn.backup(copy)  # safe while the site is in use
+            finally:
+                copy.close()
+        os.replace(path + ".tmp", path)  # a half-written copy never looks like a finished one
+        oldest = f"users-{today - timedelta(days=BACKUP_DAYS)}.db"
+        for name in os.listdir(folder):
+            if re.fullmatch(r"users-\d{4}-\d\d-\d\d\.db", name) and name < oldest:
+                os.remove(os.path.join(folder, name))
+        return path
 
     # ── Reading ─────────────────────────────────────────────────────────────
     def get(self, user_id):

@@ -245,6 +245,10 @@ def chat():
                                   "You have no documents yet. Upload a PDF or DOCX file in My Documents first.")
         workspace = manager.workspace(user.id)
 
+    refused = web_auth.count_question(user)
+    if refused:
+        return refused
+
     # Admins' chats are kept on the server; the other visitors' chats stay in their browsers
     users = web_auth.store()
     chat_id = str(data.get("chat_id") or "")
@@ -686,8 +690,19 @@ def set_rag_config():
 CLEANUP_INTERVAL = 15 * 60  # seconds between clean-ups while the app runs
 
 
+def _back_up_accounts():
+    """The daily copy of the accounts and the admins' chats; a failure must not stop anything else."""
+    try:
+        path = app.config["USER_STORE"].back_up()
+        if path:
+            log.info("Accounts and chats backed up to %s", os.path.basename(path))
+    except Exception:
+        log.exception("Could not back up the accounts and chats")
+
+
 def start_background_work():
     """Run once when the server starts, before it serves requests."""
+    _back_up_accounts()
     users = app.config["USER_STORE"]
     expired = users.purge_expired_guests()
     if expired:
@@ -702,9 +717,11 @@ def start_background_work():
 
 
 def _clean_up_regularly():
-    """Deletes expired guests and the workspaces of deleted accounts (e.g. from manage_users.py)."""
+    """Makes the daily backup and deletes expired guests and the workspaces of deleted accounts
+    (e.g. from manage_users.py)."""
     while True:
         time.sleep(CLEANUP_INTERVAL)
+        _back_up_accounts()
         try:
             app.config["USER_STORE"].purge_expired_guests()
             workspace_manager().collect_garbage()

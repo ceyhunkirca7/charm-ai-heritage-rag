@@ -13,6 +13,7 @@ import os
 import sys
 import sqlite3
 import tempfile
+import time
 import unittest
 import importlib.util
 from contextlib import closing, redirect_stdout, redirect_stderr
@@ -170,6 +171,27 @@ class UserStoreTests(StoreTestCase):
         self.assertTrue(self.store.delete_user(user.id))
         self.assertFalse(self.store.delete_user(user.id))
         self.assertIsNone(self.store.authenticate("ceyhun", "correct-horse"))
+
+    def test_daily_backup_is_a_full_copy_and_old_ones_are_deleted(self):
+        user = self.store.create_user("ceyhun", "correct-horse", role="admin")
+        self.store.add_chat_message(user.id, "1", "user", "question")
+        first = self.store.back_up()
+        self.assertIsNone(self.store.back_up())  # once a day
+        self.store.delete_chats(user.id)
+        copy = auth.UserStore(first)
+        self.assertEqual(copy.authenticate("ceyhun", "correct-horse").id, user.id)
+        self.assertEqual(copy.chat_messages(user.id, "1")[0]["content"], "question")
+
+        folder, start = os.path.dirname(first), self.store.clock()
+        with open(os.path.join(folder, "my-own-copy.db"), "w"):
+            pass
+        for day in range(1, 21):
+            self.store.clock = lambda: start + day * 24 * 3600
+            self.assertTrue(self.store.back_up())
+        names = sorted(os.listdir(folder))
+        self.assertEqual(names.pop(0), "my-own-copy.db")  # other files are left alone
+        dates = [time.strftime("users-%Y-%m-%d.db", time.localtime(start + day * 24 * 3600)) for day in range(6, 21)]
+        self.assertEqual(names, dates)
 
     def test_list_users_admins_first(self):
         self.store.create_guest()

@@ -23,6 +23,9 @@ import auth
 log = logging.getLogger("charm")
 
 LINK_DOWNLOADS_PER_HOUR = 20          # documents an account may add from links in an hour
+# Questions in an hour; admins have no limit. The limit per address counts all its users and guests
+# together, so that starting new guest sessions does not get around the limit per account.
+QUESTIONS_PER_HOUR = {"guest": 50, "user": 100, "address": 200}
 ANYONE = "anyone"                     # no sign-in needed
 SIGNED_IN = ("admin", "user", "guest")
 
@@ -133,6 +136,7 @@ def reset_limits(app, clock=time.time):
         "register":   SlidingWindowLimiter(5, 3600, clock),      # sign-ups per address
         "guest":      SlidingWindowLimiter(20, 3600, clock),     # guest sessions per address
         "link":       SlidingWindowLimiter(LINK_DOWNLOADS_PER_HOUR, 3600, clock),  # link downloads per account
+        **{f"ask_{who}": SlidingWindowLimiter(limit, 3600, clock) for who, limit in QUESTIONS_PER_HOUR.items()},
     }
 
 
@@ -168,11 +172,24 @@ def count_link_download(account_id):
     return None
 
 
-def _too_many(wait):
+def count_question(user):
+    """Counts one question against QUESTIONS_PER_HOUR: returns a 429 response when a limit is reached, else None."""
+    if user.is_admin:
+        return None
+    counters = [(_limits()[f"ask_{user.role}"], user.id), (_limits()["ask_address"], _client_ip())]
+    wait = max(limiter.retry_after(key) for limiter, key in counters)
+    if wait:
+        return _too_many(wait, "too_many_questions", "You have reached the hourly question limit.")
+    for limiter, key in counters:
+        limiter.hit(key)
+    return None
+
+
+def _too_many(wait, code="too_many_attempts", reason="Too many attempts."):
     minutes = max(1, math.ceil(wait / 60))
     response = jsonify({
-        "error": f"Too many attempts. Please try again in {minutes} minute(s).",
-        "code": "too_many_attempts",
+        "error": f"{reason} Please try again in {minutes} minute(s).",
+        "code": code,
         "retry_after": wait,
     })
     response.status_code = 429

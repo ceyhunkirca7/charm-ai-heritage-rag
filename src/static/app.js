@@ -174,6 +174,7 @@ const i18n = {
       download_failed: "Dosya linkten indirilemedi (adres bulunamadı, sunucu cevap vermedi ya da çok uzun sürdü).",
       not_a_document: "Link bir PDF ya da DOCX dosyasına gitmiyor (örneğin bir web sayfası).",
       downloads_busy: "Şu anda çok fazla indirme var. Lütfen bir dakika sonra tekrar deneyin.",
+      too_many_questions: "Saatlik soru sınırına ulaşıldı. Lütfen {minutes} dakika sonra tekrar deneyin.",
       too_many_attempts: "Kısa sürede çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin."
     }
   },
@@ -344,6 +345,7 @@ const i18n = {
       download_failed: "The file could not be downloaded from the link (address not found, no answer from the server, or it took too long).",
       not_a_document: "The link does not lead to a PDF or DOCX file (for example, it is a web page).",
       downloads_busy: "Too many downloads are running right now. Please try again in a minute.",
+      too_many_questions: "The hourly question limit has been reached. Please try again in {minutes} minute(s).",
       too_many_attempts: "Too many attempts in a short time. Please try again later."
     }
   }
@@ -470,7 +472,7 @@ async function loadConversations() {
     try {
       await chatRequest('POST', '', { chats: local });
       localStorage.removeItem(CONV_KEY);
-    } catch (err) { showToast(`${t('conn_error')} ${err.message}`); }
+    } catch (err) { console.error('Chats could not be moved to the server:', err); }
   }
   syncConversations();
   setInterval(syncConversations, 30000);
@@ -756,7 +758,9 @@ async function apiFetch(url, options) {
 async function readErrorMessage(resp) {
   try {
     const data = await resp.json();
-    if (data.code && i18n[currentLang].dynamic[data.code]) return t(data.code);
+    if (data.code && i18n[currentLang].dynamic[data.code]) {
+      return t(data.code).replace('{minutes}', Math.ceil((data.retry_after || 60) / 60));
+    }
     return data.error || `HTTP ${resp.status}`;
   } catch {
     return `HTTP ${resp.status}`;

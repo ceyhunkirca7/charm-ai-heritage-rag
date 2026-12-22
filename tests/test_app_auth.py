@@ -675,6 +675,55 @@ class AdminChatTests(AppTestCase):
         self.assertEqual(self.ids(self.other_admin), ["1"])
 
 
+class QuestionLimitTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        manager = mock.patch.object(web_app, "workspace_manager").start()
+        self.addCleanup(mock.patch.stopall)
+        manager.return_value.store.status_counts.return_value = {"ready": 1}
+        mock.patch.object(rag_engine, "ask_stream", lambda *a, **k: fake_result(["ok"])).start()
+
+    def ask(self, times=1, client=None):
+        for _ in range(times):
+            response = (client or self.client).post("/api/chat", json={"message": "question"})
+            response.get_data()
+        return response
+
+    def test_each_role_has_its_own_limit_for_an_hour(self):
+        for role, sign_in in (("guest", self.login_guest), ("user", lambda: self.login("user1", "user-pass-1"))):
+            with self.subTest(role=role):
+                web_auth.reset_limits(self.app, clock=self.clock)
+                sign_in()
+                self.assertEqual(self.ask(web_auth.QUESTIONS_PER_HOUR[role]).status_code, 200)
+                refused = self.ask()
+                self.assertError(refused, 429, "too_many_questions")
+                self.assertEqual(refused.get_json()["retry_after"], 3600)
+                self.clock.advance(3601)
+                self.assertEqual(self.ask().status_code, 200)
+
+    def test_new_guest_sessions_do_not_get_around_the_limit(self):
+        guests = [self.app.test_client() for _ in range(5)]
+        for guest in guests:
+            self.login_guest(guest)
+        for guest in guests[:4]:
+            self.assertEqual(self.ask(web_auth.QUESTIONS_PER_HOUR["address"] // 4, guest).status_code, 200)
+        self.assertError(self.ask(client=guests[4]), 429, "too_many_questions")
+
+    def test_admins_have_no_limit(self):
+        self.login("admin1", "admin-pass-1")
+        self.assertEqual(self.ask(web_auth.QUESTIONS_PER_HOUR["address"] + 1).status_code, 200)
+
+
+class BackupTests(AppTestCase):
+    def test_a_failed_backup_is_logged_and_stops_nothing(self):
+        with self.assertLogs("charm", "INFO") as logs:
+            web_app._back_up_accounts()
+            with mock.patch.object(self.store, "back_up", side_effect=OSError("disk full")):
+                web_app._back_up_accounts()
+        self.assertEqual([record.levelname for record in logs.records], ["INFO", "ERROR"])
+        self.assertIn("disk full", logs.output[1])
+
+
 class LogFileTests(unittest.TestCase):
     def test_lines_have_a_date_a_level_and_a_module(self):
         root, log = logging.getLogger(), logging.getLogger("charm")

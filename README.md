@@ -95,7 +95,7 @@ When a document is added from a link, the server downloads it. Links to local or
 
 ## 🔐 Security and privacy
 - Passwords are stored only as salted **scrypt** hashes. The session is a signed cookie that page scripts cannot read.
-- Wrong passwords, sign-ups and guest sessions are rate-limited per address.
+- Wrong passwords, sign-ups and guest sessions are rate-limited per address. Users and guests also have an hourly question limit, so nobody can use up the language model's free quota with automated questions.
 - Requests sent from other websites are refused (Origin check). A Content-Security-Policy blocks inline scripts and other sites' files, so all icons, fonts and scripts are served from the site itself. HTTPS is enforced (HSTS).
 - Every route states which roles may use it, and a route without that statement is refused for everyone.
 - Users' and guests' chat history stays in their browser. An admin's chats are kept on the server, so the account shows them on every device; other admins cannot see them. Questions are never written to the server's logs.
@@ -124,7 +124,7 @@ The site runs on an Ubuntu server with Docker Compose in two containers:
 - **app:** the Flask app on waitress, as one process with 16 threads. It must stay one process, because the upload queue lives inside the app and ChromaDB cannot be shared safely between processes.
 - **Caddy:** receives the visitors over HTTPS, gets and renews the certificate by itself, and redirects `www` to the main address.
 
-The image holds only the code. The databases, the documents and the accounts live in folders on the server, so a code update does not touch them. API keys and settings come from a `.env` file that is not in the repository.
+The image holds only the code. The databases, the documents and the accounts live in folders on the server, so a code update does not touch them. The accounts and the admins' chats are copied every day to `user_data/backups`, where the copies are kept for 14 days. API keys and settings come from a `.env` file that is not in the repository.
 
 ```bash
 git pull && docker compose up -d --build                                  # update to the latest code
